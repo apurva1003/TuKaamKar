@@ -1,0 +1,50 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Only YOUR two accounts. Change these emails (must match PEOPLE in index.html, in lowercase).
+    function allowed() {
+      return request.auth != null
+        && request.auth.token.email.lower() in ['you@example.com', 'wife@example.com'];
+    }
+
+    function validTask() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['title','notes','assignee','dueAt','recurrence','priority','notificationWorthy',
+                               'done','doneAt','spawned','createdBy','createdByName','createdAt','updatedBy','updatedByName','updatedAt'])
+        && d.keys().hasAll(['title','notes','assignee','dueAt','recurrence','priority','notificationWorthy',
+                            'done','doneAt','spawned','createdBy','createdByName','createdAt','updatedBy','updatedByName','updatedAt'])
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 200
+        && d.notes is string && d.notes.size() <= 2000
+        && d.assignee in ['a', 'b', 'anyone']
+        && d.recurrence in ['none', 'daily', 'weekly', 'monthly']
+        && d.priority in ['low', 'med', 'high']
+        && d.notificationWorthy is bool && d.done is bool && d.spawned is bool
+        && (d.dueAt == null || d.dueAt is timestamp)
+        && (d.doneAt == null || d.doneAt is timestamp)
+        && d.createdBy is string && d.createdByName is string && d.createdAt is timestamp
+        && d.updatedBy == request.auth.uid && d.updatedByName is string
+        && d.updatedAt == request.time;
+    }
+
+    function validSettings() {
+      let d = request.resource.data;
+      return d.keys().hasOnly(['notifyEnabled', 'leadMinutes'])
+        && d.notifyEnabled is bool && d.leadMinutes in [15, 60, 180];
+    }
+
+    match /tasks/{taskId} {
+      allow read: if allowed();
+      allow create: if allowed() && validTask() && request.resource.data.createdBy == request.auth.uid;
+      allow update: if allowed() && validTask()
+        && request.resource.data.createdBy == resource.data.createdBy
+        && request.resource.data.createdAt == resource.data.createdAt;
+      allow delete: if allowed();
+    }
+
+    match /users/{uid} {
+      allow read: if allowed() && request.auth.uid == uid;
+      allow create, update: if allowed() && request.auth.uid == uid && validSettings();
+    }
+  }
+}
