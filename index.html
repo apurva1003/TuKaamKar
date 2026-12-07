@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>TuKaamKar – chores, shared</title>
+<meta name="description" content="TuKaamKar: a tiny shared chores list for two.">
+<meta name="theme-color" content="#FBFAF8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#1D1C27" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="TuKaamKar">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#FBFAF8;--ink:#3B3A4A;--mute:#55536A;--card:#fff;--line:#ECE8E1;--lav:#E3DAF7;--peach:#FFE0D1;--mint:#CDEFE3;--butter:#FFF3C4;--blue:#D6E8FA;--prim:#BFD9F6;--bad:#FFD3CC;--shadow:0 6px 18px rgba(80,70,110,.12);--r:18px}
+@media (prefers-color-scheme:dark){:root{--bg:#1D1C27;--ink:#EDEAF7;--mute:#C3BFD8;--card:#272636;--line:#3A394D;--lav:#3D3560;--peach:#573F3A;--mint:#2E4D46;--butter:#51482A;--blue:#2E4261;--prim:#3F5C8C;--bad:#6B3A38;--shadow:0 6px 18px rgba(0,0,0,.35)}}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--bg);color:var(--ink);font:400 16px/1.45 Nunito,ui-rounded,"SF Pro Rounded",system-ui,sans-serif;min-height:100dvh;padding-bottom:calc(96px + env(safe-area-inset-bottom))}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+.wrap{max-width:560px;margin:0 auto;padding:0 16px}
+.top{display:flex;justify-content:space-between;align-items:center;padding:calc(14px + env(safe-area-inset-top)) 0 8px}
+h1{margin:0;font-size:1.7rem;font-weight:800;letter-spacing:-.01em}.tag{margin:0;color:var(--mute);font-size:.9rem}
+.icon{width:48px;height:48px;border-radius:50%;background:var(--lav);font-size:1.3rem}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:8px 0 12px;scrollbar-width:none}
+.chip{min-height:44px;padding:0 16px;border-radius:22px;background:var(--card);border:2px solid var(--line);font-weight:600;white-space:nowrap}
+.chip[aria-pressed=true]{border-color:var(--ink)}
+.chip.a{background:var(--lav)}.chip.b{background:var(--peach)}.chip.anyone{background:var(--mint)}
+.banner{border-radius:var(--r);padding:12px 16px;margin:4px 0 10px;background:var(--butter);font-weight:600}.banner.err{background:var(--bad)}
+.card{display:flex;gap:12px;align-items:flex-start;background:var(--card);border-left:8px solid var(--line);border-radius:var(--r);padding:14px;margin-bottom:12px;box-shadow:var(--shadow);transition:opacity .22s,transform .22s}
+.card.a{background:var(--lav);border-color:transparent}.card.b{background:var(--peach);border-color:transparent}.card.anyone{background:var(--mint);border-color:transparent}
+.card.leaving{opacity:0;transform:translateX(12px)}
+.chk{flex:none;width:44px;height:44px;border-radius:50%;border:3px solid var(--ink);background:var(--card);font-size:1.3rem;font-weight:800;color:transparent;transition:background .15s}
+.chk.on{background:var(--ink);color:var(--card)}.chk.pop{animation:pop .35s}
+@keyframes pop{40%{transform:scale(1.3)}100%{transform:scale(1)}}
+.body{flex:1;min-width:0;min-height:44px;cursor:pointer}
+.body h3{margin:0 0 4px;font-size:1.05rem;font-weight:800;overflow-wrap:anywhere}.strike{text-decoration:line-through;opacity:.75}
+.meta{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;margin:0;font-size:.88rem}
+.pill{padding:1px 10px;border-radius:12px;background:rgba(255,255,255,.55);font-weight:600}
+@media (prefers-color-scheme:dark){.pill{background:rgba(0,0,0,.25)}}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:4px;border:2px solid var(--ink)}
+.p-low{background:#8EC5F0}.p-med{background:#F7D56B}.p-high{background:#F08A7C}
+.notes{margin:6px 0 0;font-size:.9rem;color:var(--mute);white-space:pre-wrap;overflow-wrap:anywhere}
+.edited{margin:6px 0 0;font-size:.78rem;color:var(--mute)}
+.empty{text-align:center;padding:48px 16px;color:var(--mute);font-size:1.1rem}.empty b{display:block;font-size:2.2rem;margin-bottom:8px}
+.enter .card,.enter .empty{animation:fade .28s}@keyframes fade{from{opacity:0;transform:translateY(6px)}}
+.fab{position:fixed;right:max(18px,calc(50% - 262px));bottom:calc(84px + env(safe-area-inset-bottom));width:60px;height:60px;border-radius:50%;background:var(--prim);box-shadow:var(--shadow);font-size:2rem;font-weight:800;z-index:5}
+.tabs{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;gap:4px;padding:8px 8px calc(8px + env(safe-area-inset-bottom));background:var(--card);border-top:1px solid var(--line);border-radius:var(--r) var(--r) 0 0;box-shadow:0 -4px 16px rgba(80,70,110,.08);z-index:4}
+.tab{flex:1;max-width:130px;min-height:56px;border-radius:16px;font-size:.78rem;font-weight:600;position:relative}
+.tab span{display:block;font-size:1.3rem}.tab[aria-current=page]{background:var(--blue);font-weight:800}
+.cnt{position:absolute;top:2px;right:10px;min-width:20px;height:20px;border-radius:10px;background:var(--bad);font-size:.72rem;line-height:20px;font-weight:800}
+dialog{width:min(560px,100%);max-width:100%;margin:auto auto 0;border:0;border-radius:24px 24px 0 0;padding:20px 18px calc(20px + env(safe-area-inset-bottom));background:var(--bg);color:var(--ink);max-height:92dvh;box-shadow:var(--shadow)}
+dialog::backdrop{background:rgba(40,36,60,.45)}
+dialog h2{margin:0 0 12px;font-size:1.3rem}
+label.f{display:block;margin:12px 0 4px;font-weight:600}
+input[type=text],input[type=email],input[type=password],input[type=datetime-local],select,textarea{width:100%;min-height:48px;padding:10px 14px;border-radius:14px;border:2px solid var(--line);background:var(--card)}
+textarea{min-height:80px;resize:vertical}
+.seg{display:flex;gap:8px;flex-wrap:wrap}.seg label{flex:1}
+.seg input{position:absolute;opacity:0}.seg span{display:flex;min-height:44px;align-items:center;justify-content:center;gap:6px;border-radius:14px;border:2px solid var(--line);background:var(--card);font-weight:600;padding:0 8px}
+.seg input:checked+span{border-color:var(--ink)}.seg input:focus-visible+span{outline:3px solid var(--ink);outline-offset:2px}
+.seg .sa{background:var(--lav)}.seg .sb{background:var(--peach)}.seg .sany{background:var(--mint)}
+.sw{display:flex;align-items:center;gap:12px;min-height:48px;margin-top:8px;font-weight:600}.sw input{width:26px;height:26px;accent-color:var(--ink)}
+.row{display:flex;gap:10px;margin-top:18px}.btn{flex:1;min-height:48px;border-radius:24px;font-weight:800;background:var(--card);border:2px solid var(--line);padding:0 18px}
+.btn.prim{background:var(--prim);border-color:transparent}.btn.del{background:var(--bad);border-color:transparent;flex:0 0 auto}
+.hint{font-size:.85rem;color:var(--mute)}.err{color:var(--ink);font-weight:600}
+.login{display:grid;place-items:center;min-height:100dvh;padding:24px}.login form{width:min(380px,100%);background:var(--lav);border-radius:24px;padding:24px;box-shadow:var(--shadow)}
+.login h1{font-size:2rem}.login .btn{width:100%;margin-top:16px}
+.toast{position:fixed;left:50%;bottom:calc(150px + env(safe-area-inset-bottom));transform:translateX(-50%);max-width:90%;padding:12px 18px;border-radius:20px;background:var(--ink);color:var(--bg);font-weight:600;z-index:20;box-shadow:var(--shadow)}
+.toast[hidden]{display:none}
+.center{text-align:center;padding:60px 16px;color:var(--mute)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app"><p class="center">Warming up the kettle…</p></div>
+<dialog id="sheet" aria-labelledby="sheet-title"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<script type="module">
+/* =====================================================================
+   1) CONFIG – paste your Firebase web-app config and the two emails.
+   ===================================================================== */
+const firebaseConfig = {
+  apiKey: "YOUR_API_KEY",
+  authDomain: "YOUR_PROJECT.firebaseapp.com",
+  projectId: "YOUR_PROJECT",
+  storageBucket: "YOUR_PROJECT.appspot.com",
+  messagingSenderId: "000000000000",
+  appId: "1:000000000000:web:0000000000000000"
+};
+// 'a' and 'b' are the two people. Emails must match your Auth users AND firestore.rules.
+const PEOPLE = {
+  a: { name: "Apurva", email: "you@example.com" },
+  b: { name: "Wife",   email: "wife@example.com" }
+};
+/* ===================================================================== */
+
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, onSnapshot,
+  addDoc, updateDoc, deleteDoc, setDoc, writeBatch, serverTimestamp, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+const app = initializeApp(firebaseConfig);
+const auth = getAuth(app);
+// Offline persistence: reads come from IndexedDB, writes queue until we're back online.
+const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
+
+/* NOTIFICATIONS – HONEST NOTE: there is no server (Cloud Functions need a paid plan), so alerts are
+   produced by THIS PAGE while it is open or recently running (a 30s timer + Firestore listener),
+   then shown through the service worker. Closed app = no alerts until it is opened again.
+   To go further later: add FCM (getMessaging + getToken with a VAPID key), store tokens in
+   users/{uid}, and send pushes from a server. sw.js already has a `push` handler ready for it. */
+
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const S = { user: null, me: null, tasks: [], view: "today", filter: "all", first: true, loaded: false, online: navigator.onLine,
+  err: null, unsubs: [], timers: [], settings: { notifyEnabled: false, leadMinutes: 60 } };
+const VIEWS = [["today", "Today", "🌤️"], ["upcoming", "Upcoming", "📅"], ["overdue", "Overdue", "⏰"], ["done", "Done", "✅"]];
+const EMPTY = { today: ["☕", "All done! Time for chai."], upcoming: ["🌿", "Nothing coming up. Enjoy the calm."],
+  overdue: ["🎉", "Nothing overdue. Look at you two!"], done: ["🌱", "Nothing finished yet. Tick one off!"] };
+const PRI = { low: "Low", med: "Medium", high: "High" };
+
+const who = a => a === "anyone" ? "Anyone" : PEOPLE[a].name + (a === S.me ? " (me)" : "");
+const stamp = () => ({ updatedBy: S.user.uid, updatedByName: PEOPLE[S.me].name, updatedAt: serverTimestamp() });
+const toast = (m, ms = 4200) => { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(toast.t); toast.t = setTimeout(() => t.hidden = true, ms); };
+const fail = (what, e) => { console.error(e); toast(`Couldn't ${what}. The change was rolled back.`); };
+
+function fmtDue(d) {
+  const same = (a, b) => a.toDateString() === b.toDateString(), now = new Date(), tm = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (same(d, now)) return "Today, " + tm;
+  if (same(d, new Date(now.getTime() + 864e5))) return "Tomorrow, " + tm;
+  return d.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" }) + ", " + tm;
+}
+function ago(d) {
+  if (!d) return "just now";
+  const m = Math.round((Date.now() - d) / 6e4);
+  return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.round(m / 60) + " h ago" : d.toLocaleDateString([], { day: "numeric", month: "short" });
+}
+const toInput = d => new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 16);
+
+/* ---------- Auth & boot ---------- */
+function showLogin(msg = "") {
+  $("#app").innerHTML = `<div class="login"><form id="login"><h1>TuKaamKar</h1><p class="tag">Chores, shared. Chai, earned.</p>
+    <label class="f" for="em">Email</label><input id="em" name="em" type="email" autocomplete="username" required>
+    <label class="f" for="pw">Password</label><input id="pw" name="pw" type="password" autocomplete="current-password" required>
+    <p class="err" role="alert">${esc(msg)}</p><button class="btn prim" type="submit">Sign in</button></form></div>`;
+}
+const AUTH_ERR = { "auth/invalid-credential": "That email and password don't match.", "auth/invalid-email": "Check the email address.",
+  "auth/network-request-failed": "You seem to be offline. Connect and try again.", "auth/too-many-requests": "Too many tries. Wait a minute and retry." };
+document.addEventListener("submit", async e => {
+  if (e.target.id === "login") {
+    e.preventDefault();
+    const f = new FormData(e.target);
+    try { await signInWithEmailAndPassword(auth, f.get("em").trim(), f.get("pw")); }
+    catch (er) { showLogin(AUTH_ERR[er.code] || "Couldn't sign in. Try again."); }
+  } else if (e.target.id === "taskform") saveTask(e);
+});
+onAuthStateChanged(auth, u => {
+  stop();
+  if (!u) return showLogin();
+  const me = Object.keys(PEOPLE).find(k => PEOPLE[k].email.toLowerCase() === (u.email || "").toLowerCase());
+  if (!me) { signOut(auth); return showLogin("This account isn't part of TuKaamKar."); }
+  S.user = u; S.me = me; S.first = true; S.loaded = false; start();
+});
+function stop() { S.unsubs.forEach(f => f()); S.timers.forEach(clearInterval); S.unsubs = []; S.timers = []; S.tasks = []; }
+
+function start() {
+  $("#app").innerHTML = `<div class="wrap"><header class="top"><div><h1>TuKaamKar</h1><p class="tag">Chores, shared. Chai, earned.</p></div>
+    <button class="icon" data-act="settings" aria-label="Settings">⚙️</button></header><div id="banner"></div><nav class="chips" id="chips" aria-label="Filter by person"></nav>
+    <main id="list"></main></div><button class="fab" data-act="add" aria-label="Add task">+</button><nav class="tabs" id="tabs" aria-label="Views"></nav>`;
+  render();
+  S.unsubs.push(onSnapshot(collection(db, "tasks"), { includeMetadataChanges: true }, snap => {
+    S.err = null;
+    snap.docChanges().forEach(ch => { if (!S.first) noticeChange(ch); });
+    S.tasks = snap.docs.map(parse); S.first = false; S.loaded = true; render(); tick();
+  }, e => { console.error(e); S.err = "Couldn't load tasks. Check your connection or sign in again."; S.loaded = true; render(); }));
+  S.unsubs.push(onSnapshot(doc(db, "users", S.user.uid), s => { if (s.exists()) Object.assign(S.settings, s.data()); }, () => {}));
+  S.timers.push(setInterval(tick, 30000), setInterval(render, 60000));
+}
+const parse = d => { const x = d.data({ serverTimestamps: "estimate" });
+  return { ...x, id: d.id, dueAt: x.dueAt?.toDate() || null, doneAt: x.doneAt?.toDate() || null, updatedAt: x.updatedAt?.toDate() || null, pending: d.metadata.hasPendingWrites }; };
+
+/* ---------- Views & rendering ---------- */
+function inView(t, v, now = new Date()) {
+  const eod = new Date(now); eod.setHours(24, 0, 0, 0);
+  if (v === "done") return t.done;
+  if (t.done) return false;
+  if (v === "overdue") return t.dueAt && t.dueAt < now;
+  if (v === "today") return t.dueAt && t.dueAt >= now && t.dueAt < eod;
+  return !t.dueAt || t.dueAt >= eod; // upcoming (undated tasks live here too)
+}
+const byDue = (a, b) => (a.dueAt?.getTime() ?? 9e15) - (b.dueAt?.getTime() ?? 9e15) || "hmlHML".indexOf(a.priority[0]) - "hmlHML".indexOf(b.priority[0]);
+const visible = () => S.tasks.filter(t => S.filter === "all" || t.assignee === S.filter);
+
+function render() {
+  if (!S.user) return;
+  const vis = visible(), now = new Date();
+  $("#banner").innerHTML = (S.err ? `<div class="banner err" role="alert">${esc(S.err)}</div>` : "") +
+    (!S.online ? `<div class="banner">You're offline. Changes will sync when you're back.</div>` : "");
+  $("#chips").innerHTML = [["all", "Everyone", ""], ["a", PEOPLE.a.name, "a"], ["b", PEOPLE.b.name, "b"], ["anyone", "Anyone", "anyone"]]
+    .map(([k, l, c]) => `<button class="chip ${c}" data-act="filter" data-v="${k}" aria-pressed="${S.filter === k}">${esc(l)}</button>`).join("");
+  $("#tabs").innerHTML = VIEWS.map(([k, l, i]) => { const n = k === "overdue" || k === "today" ? vis.filter(t => inView(t, k, now)).length : 0;
+    return `<button class="tab" data-act="view" data-v="${k}" ${S.view === k ? 'aria-current="page"' : ""}><span aria-hidden="true">${i}</span>${l}${n ? `<b class="cnt" aria-label="${n} tasks">${n}</b>` : ""}</button>`; }).join("");
+  renderList(vis, now);
+}
+function renderList(vis, now) {
+  const el = $("#list");
+  if (!S.loaded) { el.innerHTML = `<p class="center">Fetching your chores…</p>`; return; }
+  const list = vis.filter(t => inView(t, S.view, now));
+  list.sort(S.view === "done" ? (a, b) => (b.doneAt || 0) - (a.doneAt || 0) : byDue);
+  if (!list.length) { const [e, m] = EMPTY[S.view]; el.innerHTML = `<div class="empty"><b>${e}</b>${m}</div>`; return; }
+  el.innerHTML = list.slice(0, 100).map(card).join("");
+}
+function card(t) {
+  const over = !t.done && t.dueAt && t.dueAt < new Date();
+  return `<article class="card ${t.assignee}" data-id="${t.id}">
+    <button class="chk ${t.done ? "on" : ""}" data-act="toggle" aria-pressed="${t.done}" aria-label="${t.done ? "Mark not done" : "Mark done"}: ${esc(t.title)}">✓</button>
+    <div class="body" data-act="edit" role="button" tabindex="0" aria-label="Edit ${esc(t.title)}">
+      <h3 class="${t.done ? "strike" : ""}">${esc(t.title)}</h3>
+      <p class="meta"><span class="pill">${esc(who(t.assignee))}</span><span><i class="dot p-${t.priority}"></i>${PRI[t.priority]}</span>
+        ${t.dueAt ? `<span>${over ? "⚠️ " : "🗓️ "}${esc(fmtDue(t.dueAt))}</span>` : ""}${t.recurrence !== "none" ? `<span>🔁 ${t.recurrence}</span>` : ""}${t.notificationWorthy ? `<span>🔔</span>` : ""}</p>
+      ${t.notes ? `<p class="notes">${esc(t.notes.slice(0, 140))}</p>` : ""}
+      <p class="edited">Edited by ${esc(t.updatedByName || "?")} · ${ago(t.updatedAt)}${t.pending ? " · syncing…" : ""}</p></div></article>`;
+}
+function setView(v, f) {
+  if (v) S.view = v; if (f) S.filter = f; render();
+  const l = $("#list"); l.classList.remove("enter"); void l.offsetWidth; l.classList.add("enter"); // soft fade between views
+}
+
+/* ---------- Task actions (Firestore applies writes locally first = optimistic UI; a rejected write
+   is rolled back automatically and the listener re-renders the old state – we just tell the user) ---------- */
+function nextDue(d, rec) {
+  const n = new Date(d || Date.now());
+  do {
+    if (rec === "daily") n.setDate(n.getDate() + 1);
+    else if (rec === "weekly") n.setDate(n.getDate() + 7);
+    else { const day = n.getDate(); n.setDate(1); n.setMonth(n.getMonth() + 1); n.setDate(Math.min(day, new Date(n.getFullYear(), n.getMonth() + 1, 0).getDate())); }
+  } while (n <= Date.now());
+  return n;
+}
+async function toggle(id, cardEl) {
+  const t = S.tasks.find(x => x.id === id); if (!t) return;
+  const done = !t.done; cardEl.querySelector(".chk").classList.add("pop");
+  if (!reduced) { cardEl.classList.add("leaving"); await sleep(260); }
+  const b = writeBatch(db), s = stamp(), spawn = done && t.recurrence !== "none" && !t.spawned;
+  b.update(doc(db, "tasks", id), { done, doneAt: done ? serverTimestamp() : null, ...(spawn ? { spawned: true } : {}), ...s });
+  if (spawn) b.set(doc(collection(db, "tasks")), { // recurring: create the next occurrence
+    title: t.title, notes: t.notes, assignee: t.assignee, recurrence: t.recurrence, priority: t.priority, notificationWorthy: t.notificationWorthy,
+    dueAt: Timestamp.fromDate(nextDue(t.dueAt, t.recurrence)), done: false, doneAt: null, spawned: false,
+    createdBy: S.user.uid, createdByName: PEOPLE[S.me].name, createdAt: serverTimestamp(), ...s });
+  b.commit().catch(e => fail("update that task", e));
+}
+function openSheet(id) {
+  const t = S.tasks.find(x => x.id === id) || { title: "", notes: "", assignee: S.me, dueAt: null, recurrence: "none", priority: "med", notificationWorthy: false };
+  const radio = (n, v, l, c = "", on) => `<label><input type="radio" name="${n}" value="${v}" ${on ? "checked" : ""}><span class="${c}">${l}</span></label>`;
+  $("#sheet").innerHTML = `<form id="taskform" data-id="${id || ""}"><h2 id="sheet-title">${id ? "Edit task" : "New task"}</h2>
+    <label class="f" for="ti">What needs doing?</label><input id="ti" name="title" type="text" maxlength="200" required value="${esc(t.title)}">
+    <label class="f" for="no">Notes</label><textarea id="no" name="notes" maxlength="2000">${esc(t.notes)}</textarea>
+    <label class="f">Who</label><div class="seg" role="radiogroup">${radio("assignee", "a", esc(PEOPLE.a.name), "sa", t.assignee === "a")}${radio("assignee", "b", esc(PEOPLE.b.name), "sb", t.assignee === "b")}${radio("assignee", "anyone", "Anyone", "sany", t.assignee === "anyone")}</div>
+    <label class="f" for="du">Due</label><input id="du" name="due" type="datetime-local" value="${t.dueAt ? toInput(t.dueAt) : ""}">
+    <label class="f" for="re">Repeats</label><select id="re" name="recurrence">${["none", "daily", "weekly", "monthly"].map(r => `<option ${t.recurrence === r ? "selected" : ""}>${r}</option>`).join("")}</select>
+    <label class="f">Priority</label><div class="seg" role="radiogroup">${["low", "med", "high"].map(p => radio("priority", p, `<i class="dot p-${p}"></i>${PRI[p]}`, "", t.priority === p)).join("")}</div>
+    <label class="sw"><input type="checkbox" name="notify" ${t.notificationWorthy ? "checked" : ""}> Notify me about this task</label>
+    <p class="err" id="formerr" role="alert"></p>
+    <div class="row">${id ? `<button type="button" class="btn del" data-act="delete" data-id="${id}">Delete</button>` : ""}<button type="button" class="btn" data-act="close">Cancel</button><button class="btn prim" type="submit">Save</button></div></form>`;
+  $("#sheet").showModal(); if (!id) $("#ti").focus();
+}
+function saveTask(e) {
+  e.preventDefault();
+  const f = new FormData(e.target), id = e.target.dataset.id, due = f.get("due"), title = f.get("title").trim();
+  if (!title) return;
+  if (f.get("recurrence") !== "none" && !due) { $("#formerr").textContent = "Repeating tasks need a due date."; return; }
+  const data = { title, notes: f.get("notes").trim(), assignee: f.get("assignee"), recurrence: f.get("recurrence"), priority: f.get("priority"),
+    notificationWorthy: f.get("notify") === "on", dueAt: due ? Timestamp.fromDate(new Date(due)) : null };
+  const p = id ? updateDoc(doc(db, "tasks", id), { ...data, ...stamp() })
+    : addDoc(collection(db, "tasks"), { ...data, done: false, doneAt: null, spawned: false, createdBy: S.user.uid, createdByName: PEOPLE[S.me].name, createdAt: serverTimestamp(), ...stamp() });
+  $("#sheet").close(); p.catch(er => fail("save that task", er));
+}
+
+/* ---------- Settings & notifications ---------- */
+const canNotify = () => "Notification" in window && "serviceWorker" in navigator;
+const notifyOn = () => canNotify() && S.settings.notifyEnabled && Notification.permission === "granted";
+function openSettings() {
+  const perm = canNotify() ? Notification.permission : "unsupported", ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
+  $("#sheet").innerHTML = `<div id="settings"><h2 id="sheet-title">Settings</h2><p class="hint">Signed in as ${esc(S.user.email)}</p>
+    ${perm === "default" ? `<button class="btn prim" data-act="enable-notif">Enable notifications</button>` : ""}
+    ${perm === "denied" ? `<p class="err">Notifications are blocked. Allow them for this site in your browser or phone settings.</p>` : ""}
+    ${perm === "unsupported" ? `<p class="err">${ios ? "On iPhone, first add TuKaamKar to your Home Screen (Share → Add to Home Screen), then open it from there." : "This browser can't show notifications."}</p>` : ""}
+    <label class="sw"><input type="checkbox" id="nOn" ${notifyOn() ? "checked" : ""} ${perm !== "granted" ? "disabled" : ""}> Notifications on</label>
+    <label class="f" for="lead">Remind me before a flagged task is due</label>
+    <select id="lead">${[[15, "15 minutes"], [60, "1 hour"], [180, "3 hours"]].map(([m, l]) => `<option value="${m}" ${S.settings.leadMinutes === m ? "selected" : ""}>${l}</option>`).join("")}</select>
+    <p class="hint">Only tasks with "Notify me" switched on ever alert you. Alerts come from the app while it is open or recently running; there is no server to wake a closed app.</p>
+    <div class="row"><button class="btn" data-act="signout">Sign out</button><button class="btn prim" data-act="close">Done</button></div></div>`;
+  $("#sheet").showModal();
+}
+function saveSettings() { setDoc(doc(db, "users", S.user.uid), { notifyEnabled: !!S.settings.notifyEnabled, leadMinutes: S.settings.leadMinutes }).catch(e => fail("save settings", e)); }
+async function show(title, body, tag) {
+  if (!notifyOn()) return;
+  const reg = await navigator.serviceWorker.ready; // shown via the SW so it works in the background too
+  reg.showNotification(title, { body, tag, icon: "icon-192.png", badge: "icon-192.png", data: { url: "./" } });
+}
+function once(k) { // de-dupe alerts across timer ticks and reloads
+  try { const a = JSON.parse(localStorage.tk_seen || "[]"); if (a.includes(k)) return false; a.push(k); localStorage.tk_seen = JSON.stringify(a.slice(-300)); } catch {}
+  return true;
+}
+function noticeChange(ch) { // (a) the OTHER person created / assigned / edited a flagged task
+  if (ch.type === "removed") return;
+  const t = parse(ch.doc);
+  if (t.pending || t.updatedBy === S.user.uid || !t.notificationWorthy || !t.updatedAt) return;
+  if (once(`chg:${t.id}:${t.updatedAt.getTime()}`)) show(`${t.updatedByName} ${ch.type === "added" ? "added" : t.done ? "finished" : "updated"} a task`, t.title, "chg-" + t.id);
+}
+function tick() { // (b) flagged task due within lead time, (c) flagged task now overdue. Only tasks that are mine or "anyone".
+  if (!notifyOn()) return;
+  const now = Date.now(), lead = S.settings.leadMinutes * 6e4;
+  S.tasks.filter(t => t.notificationWorthy && !t.done && t.dueAt && (t.assignee === S.me || t.assignee === "anyone")).forEach(t => {
+    const due = t.dueAt.getTime();
+    if (due <= now) { if (once(`over:${t.id}:${due}`)) show("Overdue", t.title, "over-" + t.id); }
+    else if (due - now <= lead && once(`soon:${t.id}:${due}`)) show("Due soon", `${t.title} · ${fmtDue(t.dueAt)}`, "soon-" + t.id);
+  });
+}
+
+/* ---------- Events ---------- */
+document.addEventListener("click", async e => {
+  const el = e.target.closest("[data-act]"); if (!el) return;
+  const act = el.dataset.act, c = el.closest(".card");
+  if (act === "toggle") toggle(c.dataset.id, c);
+  else if (act === "edit") openSheet(c.dataset.id);
+  else if (act === "add") openSheet();
+  else if (act === "view") setView(el.dataset.v);
+  else if (act === "filter") setView(null, el.dataset.v);
+  else if (act === "settings") openSettings();
+  else if (act === "close") $("#sheet").close();
+  else if (act === "delete" && confirm("Delete this task for both of you?")) { $("#sheet").close(); deleteDoc(doc(db, "tasks", el.dataset.id)).catch(er => fail("delete that task", er)); }
+  else if (act === "signout") { $("#sheet").close(); signOut(auth); }
+  else if (act === "enable-notif") { // permission is requested only after this tap
+    const r = await Notification.requestPermission();
+    if (r === "granted") { S.settings.notifyEnabled = true; saveSettings(); show("Notifications are on", "We'll only ping you for flagged tasks.", "hello"); }
+    openSettings();
+  }
+});
+document.addEventListener("keydown", e => { if ((e.key === "Enter" || e.key === " ") && e.target.matches(".body")) { e.preventDefault(); e.target.click(); } });
+document.addEventListener("change", e => {
+  if (e.target.id === "nOn") { S.settings.notifyEnabled = e.target.checked; saveSettings(); }
+  if (e.target.id === "lead") { S.settings.leadMinutes = +e.target.value; saveSettings(); }
+});
+addEventListener("online", () => { S.online = true; render(); });
+addEventListener("offline", () => { S.online = false; render(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { tick(); render(); } });
+if ("serviceWorker" in navigator) addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(console.error));
+</script>
+</body>
+</html>
