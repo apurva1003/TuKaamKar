@@ -5,7 +5,7 @@ service cloud.firestore {
     // Only YOUR two accounts. Change these emails (must match PEOPLE in index.html, in lowercase).
     function allowed() {
       return request.auth != null
-        && request.auth.token.email.lower() in ['you@example.com', 'wife@example.com'];
+        && request.auth.token.email.lower() in ['apurva1003@gmail.com', 'sonamkush45@gmail.com'];
     }
 
     function validTask() {
