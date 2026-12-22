@@ -1,7 +1,7 @@
 /* Firebase connection, live listeners and writes.
    Firestore applies writes on the phone first, so the screen updates instantly and offline changes
    queue up. If the server rejects one, Firestore rolls it back and we tell the person. */
-import { firebaseConfig, PEOPLE } from "./config.js";
+import { firebaseConfig } from "./config.js";
 import { dkey, addDays } from "./logic.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
@@ -11,7 +11,24 @@ import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
-export { PEOPLE, onAuthStateChanged, signInWithEmailAndPassword, signOut, serverTimestamp, deleteField };
+export { onAuthStateChanged, signInWithEmailAndPassword, signOut, serverTimestamp, deleteField };
+
+// The two people. Names come from Firestore after sign-in, never from the public code.
+export const PEOPLE = { a: { name: "Partner" }, b: { name: "Partner" } };
+let stopPeople = null;
+export function watchPeople(onPeople, onDenied) {
+  unwatchPeople();
+  stopPeople = onSnapshot(collection(db, "people"), { includeMetadataChanges: true }, snap => {
+    let me = null;
+    snap.docs.forEach(d => { if (d.metadata.hasPendingWrites || !PEOPLE[d.id]) return; PEOPLE[d.id].name = d.data().name; if (d.data().uid === S.user?.uid) me = d.id; });
+    onPeople(me, snap.metadata.fromCache);
+  }, e => { console.error("people", e); onDenied(e); });
+}
+export function unwatchPeople() { stopPeople?.(); stopPeople = null; PEOPLE.a.name = PEOPLE.b.name = "Partner"; }
+// The rules decide which slot each account owns, so try one and then the other.
+export async function saveName(name) {
+  for (const k of ["a", "b"]) try { return await setDoc(doc(db, "people", k), { name, uid: S.user.uid }); } catch (e) { if (e.code !== "permission-denied" || k === "b") throw e; }
+}
 
 export const LISTS = ["meals", "dishes", "shopping", "library", "contacts", "repairs", "pets", "household"];
 export const S = { user: null, me: null, tab: "tasks", online: navigator.onLine, errors: {}, ready: {},

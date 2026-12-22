@@ -1,5 +1,5 @@
 /* TuKaamKar: sign-in, navigation and the Sunday recap. */
-import { S, PEOPLE, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, other, nameOf, patch } from "./store.js";
+import { S, watchPeople, unwatchPeople, saveName, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, other, nameOf, patch } from "./store.js";
 import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, toast, render, schedule } from "./ui.js";
 import { weekStart, addDays, startOfDay, dkey, fmtDue, evening, DAY } from "./logic.js";
 import { badge, thanksRow, openTasks, seen } from "./tasks.js";
@@ -20,16 +20,35 @@ function showLogin(msg = "") {
 const AUTH_ERR = { "auth/invalid-credential": "That email and password don't match.", "auth/invalid-email": "Check the email address.", "auth/network-request-failed": "You seem to be offline. Connect and try again.", "auth/too-many-requests": "Too many tries. Wait a minute and try again." };
 forms.login = async f => { const em = f.em.value.trim(); try { await signInWithEmailAndPassword(auth, em, f.pw.value); } catch (e) { showLogin(AUTH_ERR[e.code] || "Couldn't sign in. Try again."); $("#em").value = em; } };
 let timers = [];
+let loginMsg = "", started = false, naming = false;
 onAuthStateChanged(auth, u => {
-  disconnect(); timers.forEach(clearInterval); timers = []; S.user = null;
-  if (!u) return showLogin();
-  const me = Object.keys(PEOPLE).find(k => PEOPLE[k].email.toLowerCase() === (u.email || "").toLowerCase());
-  if (!me) { signOut(auth); return showLogin("This account isn't part of TuKaamKar."); }
-  S.user = u; S.me = me; const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) S.tab = h;
+  disconnect(); unwatchPeople(); timers.forEach(clearInterval); timers = []; S.user = S.me = null; started = naming = false;
+  if (!u) { showLogin(loginMsg); loginMsg = ""; return; }
+  S.user = u; $("#app").innerHTML = `<p class="center">Warming up the kettle…</p>`;
+  watchPeople((me, offline) => {
+    if (me) { S.me = me; if (started) schedule(); else start(); }
+    else if (started || naming) return;
+    else if (offline) $("#app").innerHTML = `<p class="center">Connect to the internet to finish signing in.</p>`;
+    else { naming = true; showNaming(); }
+  }, e => {
+    if (started) return;
+    loginMsg = e.code === "permission-denied" ? "This account isn't part of TuKaamKar, or the newest firestore.rules aren't published yet." : "Couldn't sign in. Try again."; signOut(auth);
+  });
+});
+/* First sign-in only: the name is saved in Firestore, where only the two of you can read it. */
+function showNaming() {
+  $("#app").innerHTML = `<main class="login"><form id="naming"><h1>TuKaamKar</h1><p>One last thing before the chai.</p><label class="f" for="nm">Your name</label><input id="nm" name="nm" maxlength="40" autocomplete="given-name" required><p class="err" role="alert"></p><button class="btn prim">Continue</button></form></main>`;
+}
+forms.naming = async f => {
+  const v = f.nm.value.trim(), btn = f.querySelector("button"); if (!v) return; btn.disabled = true;
+  try { await saveName(v); } catch (e) { console.error(e); btn.disabled = false; f.querySelector(".err").textContent = "Couldn't save your name. Check that the newest firestore.rules are published."; }
+};
+function start() {
+  started = true; const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) S.tab = h;
   $("#app").innerHTML = `<header class="top"><div><h1>TuKaamKar</h1><p id="today"></p></div><button class="icon" data-act="recap" aria-label="Weekly recap">${icon("recap")}</button></header><div id="banner"></div><main id="view"></main><nav class="tabs" id="tabs" aria-label="Sections"></nav>`;
   resetNotice(); connect({ onChange: () => { applyHousehold(); applyTheme(); schedule(); }, onTasks: notice }); render();
   timers.push(setInterval(tick, 30000), setInterval(render, 60000));
-});
+}
 setFailHandler((what, e) => toast(e.code === "permission-denied" ? `Firebase refused to ${what}. Check that the newest firestore.rules are published.` : `Couldn't ${what}. The change was undone.`, 7000));
 
 /* ---------- Frame ---------- */

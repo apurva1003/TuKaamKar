@@ -2,11 +2,12 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Only your two accounts (lowercase, must match PEOPLE in config.js).
-    function allowed() {
-      return request.auth != null
-        && request.auth.token.email.lower() in ['person-a@example.com', 'person-b@example.com'];
+    // Only your two accounts, by User UID (Firebase console > Authentication > Users).
+    // Put the real UIDs in the console before you publish. This file is public, so leave the placeholders here.
+    function slot() {
+      return request.auth.uid == 'UID_OF_PERSON_A' ? 'a' : request.auth.uid == 'UID_OF_PERSON_B' ? 'b' : 'none';
     }
+    function allowed() { return request.auth != null && slot() in ['a', 'b']; }
     function text(v, max) { return v is string && v.size() <= max; }
     function name(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
     function idOrNull(v) { return v == null || (v is string && v.size() <= 200); }
@@ -103,6 +104,13 @@ service cloud.firestore {
         && d.get('care', []) is list && d.get('care', []).size() <= 30
         && d.get('archiveDays', 7) is int && d.get('archiveDays', 7) >= 1 && d.get('archiveDays', 7) <= 365
         && text(d.get('dueTime', ''), 5);
+    }
+
+    // Display names. Each person can write only their own.
+    match /people/{id} {
+      allow read: if allowed();
+      allow create, update: if allowed() && slot() == id && request.resource.data.keys().hasOnly(['name', 'uid'])
+        && request.resource.data.uid == request.auth.uid && name(request.resource.data.name, 40);
     }
 
     match /household/{id} { allow read: if allowed(); allow create, update: if allowed() && validHousehold(request.resource.data); }
