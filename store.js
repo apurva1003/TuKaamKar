@@ -5,7 +5,7 @@ import { firebaseConfig, PEOPLE } from "./config.js";
 import { dkey, addDays } from "./logic.js";
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, onSnapshot,
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, collection, doc, query, where, orderBy, limit, onSnapshot,
   setDoc, updateDoc, deleteDoc, writeBatch, serverTimestamp, deleteField, Timestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const app = initializeApp(firebaseConfig);
@@ -13,9 +13,9 @@ export const auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) });
 export { PEOPLE, onAuthStateChanged, signInWithEmailAndPassword, signOut, serverTimestamp, deleteField };
 
-export const LISTS = ["meals", "dishes", "shopping", "library", "contacts", "repairs", "pets"];
+export const LISTS = ["meals", "dishes", "shopping", "library", "contacts", "repairs", "pets", "household"];
 export const S = { user: null, me: null, tab: "tasks", online: navigator.onLine, errors: {}, ready: {},
-  settings: { notifyEnabled: false, leadMinutes: 60 }, tasks: [] };
+  settings: { notifyEnabled: false, leadMinutes: 60 }, archive: null, tasks: [] };
 LISTS.forEach(l => S[l] = []);
 export const other = () => S.me === "a" ? "b" : "a";
 export const nameOf = k => k === "anyone" ? "Anyone" : k === "both" ? "Both of us" : k === "other" ? "Someone else" : PEOPLE[k]?.name || "?";
@@ -31,28 +31,35 @@ function parse(d) {
 const TASK = { area: "chore", kind: null, petId: null, contactId: null, recEvery: 1, recUnit: "day", recDays: [], recDom: null, paused: false,
   checklist: {}, handoff: null, homeAssignee: null, doneBy: null, thanks: {}, parts: {}, act: "", series: null, seq: 0, nextId: null };
 
-let unsubs = [], parts = {}, hooks = {};
+let unsubs = [], parts = {}, listenTo = null, doneDays = 0, stopDone = null, stopArchive = null;
 export function connect({ onChange, onTasks }) {
-  disconnect(); hooks = { onChange, onTasks };
-  const listen = (key, q, apply) => unsubs.push(onSnapshot(q, { includeMetadataChanges: true }, snap => {
+  disconnect();
+  const listen = (key, q, apply) => { const stop = onSnapshot(q, { includeMetadataChanges: true }, snap => {
     delete S.errors[key]; S.ready[key] = true; apply(snap.docs.map(parse)); onChange();
-  }, e => { console.error(key, e); S.errors[key] = e.code || "error"; S.ready[key] = true; onChange(); }));
-  const tasks = collection(db, "tasks"), since = Timestamp.fromDate(addDays(new Date(), -45));
+  }, e => { console.error(key, e); S.errors[key] = e.code || "error"; S.ready[key] = true; onChange(); }); unsubs.push(stop); return stop; };
+  const tasks = collection(db, "tasks");
   const part = key => docs => {
     parts[key] = docs;
     const m = new Map(); Object.values(parts).flat().forEach(t => m.set(t.id, { ...TASK, ...t }));
     const before = S.tasks; S.tasks = [...m.values()];
     if (tasksReady()) onTasks(before, S.tasks);
   };
-  // Open tasks + the last 45 days of finished ones + full history for house and pet care.
+  listenTo = {
+    done(days) { stopDone?.(); doneDays = days; stopDone = listen("done", query(tasks, where("doneAt", ">=", Timestamp.fromDate(addDays(new Date(), -days)))), part("done")); },
+    archive(before, n) { stopArchive?.(); S.archive = { n, ready: false }; stopArchive = listen("archive", query(tasks, where("doneAt", "<", Timestamp.fromDate(before)), orderBy("doneAt", "desc"), limit(n)), docs => { S.archive = { n, ready: true, all: docs.length < n, oldest: docs.length ? docs[docs.length - 1].doneAt : null }; part("archive")(docs); }); }
+  };
+  // Open tasks + recently finished ones (45 days, for the recap) + full history for house and pet care. The archive loads only when opened.
   listen("open", query(tasks, where("done", "==", false)), part("open"));
-  listen("done", query(tasks, where("doneAt", ">=", since)), part("done"));
+  listenTo.done(45);
   listen("care", query(tasks, where("area", "in", ["home", "pet"])), part("care"));
   LISTS.forEach(l => listen(l, l === "meals" ? query(collection(db, l), where("date", ">=", dkey(addDays(new Date(), -35)))) : collection(db, l),
-    docs => { S[l] = docs; }));
-  unsubs.push(onSnapshot(doc(db, "users", S.user.uid), s => { if (s.exists()) Object.assign(S.settings, s.data()); onChange(); }, () => {}));
+    docs => { S[l] = docs; if (l === "household") { const n = (docs[0]?.archiveDays || 0) + 1; if (n > doneDays) listenTo.done(n); } }));
+  unsubs.push(onSnapshot(doc(db, "users", S.user.uid), s => { if (s.exists()) Object.assign(S.settings, s.data()); S.ready.user = true; onChange(); }, () => {}));
 }
+export const loadArchive = (before, n = 60) => listenTo?.archive(before, n);
+export function closeArchive() { stopArchive?.(); stopArchive = null; S.archive = null; delete S.errors.archive; if (parts.archive) { delete parts.archive; const m = new Map(); Object.values(parts).flat().forEach(t => m.set(t.id, { ...TASK, ...t })); S.tasks = [...m.values()]; } }
 export function disconnect() {
+  stopDone = stopArchive = listenTo = null; S.archive = null;
   unsubs.forEach(f => f()); unsubs = []; parts = {}; S.tasks = []; S.ready = {}; S.errors = {}; LISTS.forEach(l => S[l] = []);
 }
 export const tasksReady = () => S.ready.open && S.ready.done && S.ready.care;
@@ -79,4 +86,4 @@ export function batch(ops, what = "save that") {
 }
 // Long lists that don't need to be all-or-nothing go in small groups.
 export const batchEach = (ops, what) => { for (let i = 0; i < ops.length; i += 10) batch(ops.slice(i, i + 10), what); };
-export const saveSettings = () => guard(setDoc(doc(db, "users", S.user.uid), { notifyEnabled: !!S.settings.notifyEnabled, leadMinutes: S.settings.leadMinutes }), "save settings");
+export const saveSettings = () => guard(setDoc(doc(db, "users", S.user.uid), { notifyEnabled: !!S.settings.notifyEnabled, leadMinutes: S.settings.leadMinutes, ...(S.settings.theme ? { theme: S.settings.theme } : {}), ...(S.settings.mode ? { mode: S.settings.mode } : {}) }), "save settings");

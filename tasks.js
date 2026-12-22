@@ -1,10 +1,10 @@
 /* The shared board: lanes for each person, hand-offs, checklists, repeats, chore library, thank-yous. */
-import { S, PEOPLE, other, nameOf, byId, newId, add, put, patch, remove, batch, serverTimestamp, deleteField, tasksReady } from "./store.js";
+import { S, PEOPLE, other, nameOf, byId, newId, add, put, patch, remove, batch, serverTimestamp, deleteField, tasksReady, loadArchive, closeArchive } from "./store.js";
 import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, seg, whoSeg, options, field, pill, empty, subnav, toast, reduced, render } from "./ui.js";
-import { nextDue, firstOn, repeatText, fmtDue, dayName, dkey, addDays, startOfDay, at, toInput, evening, addUnits, ago, DAY } from "./logic.js";
+import { nextDue, firstOn, repeatText, fmtDue, fmtDate, dayName, dkey, addDays, startOfDay, at, toInput, evening, addUnits, ago, DAY } from "./logic.js";
 import { LIBRARY } from "./library.js";
+import { archiveCut, setting } from "./household.js";
 
-export const CARE = { vet: "Vet visit", vaccine: "Vaccination", deworm: "Deworming", tick: "Tick medicine", groom: "Grooming" };
 const PRI = { low: "Low", med: "Medium", high: "High" }, THANKS = ["❤️", "🙏", "👏", "☕"];
 const ui = { when: "now", who: "all", libWho: "anyone", libQ: "" };
 const store = { get: k => { try { return JSON.parse(localStorage[k] || "[]"); } catch { return []; } }, add: (k, v) => { try { localStorage[k] = JSON.stringify([...store.get(k), v].slice(-200)); } catch {} } };
@@ -19,6 +19,8 @@ const partsText = t => myPart(t) ? (theirPart(t) ? "Both parts done. Tap to fini
 const did = (t, k) => t.doneBy === k || t.doneBy === "both";
 const involves = (who, k) => who === k || (who === "both" && (k === "a" || k === "b"));
 export const repeats = t => t.recurrence && t.recurrence !== "none";
+// The last time this pet care or maintenance was done, before the task in hand.
+export const previous = t => t.area === "chore" ? null : S.tasks.filter(x => x.done && x.id !== t.id && x.area === t.area && (t.area === "pet" ? x.petId === t.petId && x.kind === t.kind : x.title === t.title) && (!t.done || x.doneAt < t.doneAt)).sort((a, b) => b.doneAt - a.doneAt)[0];
 export const steps = t => Object.entries(t.checklist || {}).map(([id, c]) => ({ id, ...c })).sort((a, b) => a.o - b.o);
 const rank = { high: 0, med: 1, low: 2 };
 const byDue = (a, b) => (a.dueAt?.getTime() ?? 9e15) - (b.dueAt?.getTime() ?? 9e15) || rank[a.priority] - rank[b.priority] || a.title.localeCompare(b.title);
@@ -31,7 +33,7 @@ export const check = t => { const on = t.done || myPart(t); return `<button clas
 export function card(t, { showWho = false } = {}) {
   const late = !t.done && !t.paused && t.dueAt && t.dueAt < new Date(), st = steps(t), partner = other();
   const asked = t.handoff?.status === "asked";
-  let act = "";
+  let act = ""; const prev = t.area === "pet" && !t.done && previous(t);
   if (t.done) act = (did(t, partner) ? thanksRow(t) : "") + (did(t, S.me) && t.thanks?.[partner] ? `<span class="got">${t.thanks[partner]} from ${esc(nameOf(partner))}</span>` : "");
   else if (isBoth(t)) act = `<span class="wait">${partsText(t)}</span>`;
   else if (asked) act = `<span class="wait">${t.handoff.from === S.me ? `Waiting for ${esc(nameOf(t.handoff.to))}` : `${esc(nameOf(t.handoff.from))} asked you`}</span>`;
@@ -42,7 +44,7 @@ export function card(t, { showWho = false } = {}) {
     <button class="open" data-act="task" data-id="${t.id}"><span class="t">${esc(t.title)}</span>
       <span class="m">${showWho && !t.done ? pill(t.assignee) : ""}${t.done ? `<span>${t.doneBy ? esc(nameOf(t.doneBy)) + ", " : ""}${t.doneAt ? fmtDue(t.doneAt) : ""}</span>` : t.paused ? "<span>Paused</span>" : t.dueAt ? `<span class="due">${late ? "Overdue: " : ""}${fmtDue(t.dueAt)}</span>` : "<span>No date</span>"}
       ${t.area !== "chore" ? `<span>${icon(t.area === "pet" ? "pets" : "house")}<span class="vh">${t.area === "pet" ? "Pet care" : "Maintenance"}</span></span>` : ""}
-      ${!t.done && t.priority === "high" ? `<span class="hi">High priority</span>` : ""}${st.length ? `<span>${icon("tasks")}${st.filter(s => s.d).length} of ${st.length}</span>` : ""}
+      ${prev ? `<span>Last done ${fmtDate(prev.doneAt)}</span>` : ""}${!t.done && t.priority === "high" ? `<span class="hi">High priority</span>` : ""}${st.length ? `<span>${icon("tasks")}${st.filter(s => s.d).length} of ${st.length}</span>` : ""}
       ${repeats(t) && !t.done ? `<span>${icon("repeat")}<span class="vh">Repeats</span></span>` : ""}${t.notificationWorthy && !t.done ? `<span>${icon("bell")}<span class="vh">Alerts on</span></span>` : ""}${t.pending ? "<span>Syncing</span>" : ""}</span></button>
     ${act ? `<div class="act">${act}</div>` : ""}</article>`;
 }
@@ -59,9 +61,9 @@ function forYou() {
 }
 const SLOT = { breakfast: "breakfast", lunch: "lunch", dinner: "dinner" };
 function cooking(k) {
-  return S.meals.filter(m => m.date === dkey(new Date()) && m.source === "home" && m.dish && m.cook === k)
+  return S.meals.filter(m => m.date === dkey(new Date()) && m.source === "home" && m.cook === k)
     .sort((a, b) => Object.keys(SLOT).indexOf(a.slot) - Object.keys(SLOT).indexOf(b.slot))
-    .map(m => `<button class="cook" data-act="cell" data-v="${m.id}">${icon("meals")}<span>${m.cook === "both" ? "Cooking together" : "Cooking"} ${SLOT[m.slot]}: <b>${esc(m.dish)}</b></span></button>`).join("");
+    .map(m => `<button class="cook" data-act="cell" data-v="${m.id}">${icon("meals")}<span>${m.cook === "both" ? "Cooking together" : "Cooking"} ${SLOT[m.slot]}${m.dish ? `: <b>${esc(m.dish)}</b>` : ""}</span></button>`).join("");
 }
 function lane(k, list) {
   const mine = list.filter(t => t.assignee === k), title = k === S.me ? "Your turn" : k === "both" ? "Together" : k === "anyone" ? "Up for grabs" : `${esc(nameOf(k))}'s turn`;
@@ -78,17 +80,26 @@ function upcoming() {
   return order.map(([k, l]) => `<section class="grp"><h3>${k}</h3>${l.map(t => card(t, { showWho: true })).join("")}</section>`).join("") || empty("Nothing coming up", "Enjoy the calm, or plan something from the library.", `<button class="btn prim" data-act="library">Open chore library</button>`);
 }
 function finished() {
-  const groups = new Map(), from = addDays(new Date(), -45);
+  const groups = new Map(), from = archiveCut();
   S.tasks.filter(t => t.done && t.doneAt >= from && (ui.who === "all" || involves(t.doneBy || t.assignee, ui.who))).sort((a, b) => b.doneAt - a.doneAt).slice(0, 150)
     .forEach(t => { const k = dayName(t.doneAt); groups.set(k, [...(groups.get(k) || []), t]); });
-  return [...groups].map(([k, l]) => `<section class="grp"><h3>${k}</h3>${l.map(t => card(t)).join("")}</section>`).join("") || empty("Nothing finished yet", "Tick one off and it shows up here for 45 days.");
+  return [...groups].map(([k, l]) => `<section class="grp"><h3>${k}</h3>${l.map(t => card(t)).join("")}</section>`).join("") || empty("Nothing finished lately", "Tick one off and it shows up here.");
+}
+function archived() {
+  const a = S.archive, cut = archiveCut(), n = setting("archiveDays");
+  const head = `<div class="wk"><button class="icon" data-act="when" data-v="done" aria-label="Back to Done">${icon("left")}</button><h2>Archive<small>Finished ${n} day${n > 1 ? "s" : ""} ago or earlier</small></h2><span class="icon"></span></div>`;
+  if (!a?.ready) return head + `<p class="center">Fetching the archive…</p>`;
+  const months = new Map(), l = S.tasks.filter(t => t.done && t.doneAt < cut && (a.all || t.doneAt >= a.oldest) && (ui.who === "all" || involves(t.doneBy || t.assignee, ui.who))).sort((x, y) => y.doneAt - x.doneAt);
+  l.forEach(t => { const k = t.doneAt.toLocaleDateString([], { month: "long", year: "numeric" }); months.set(k, [...(months.get(k) || []), t]); });
+  return head + whoFilter() + ([...months].map(([k, x]) => `<section class="grp"><h3>${k}</h3>${x.map(t => card(t)).join("")}</section>`).join("") || empty("The archive is empty", `Finished tasks move here after ${n} day${n > 1 ? "s" : ""}. You can change that in Settings.`)) + (a.all ? "" : `<div class="row"><button class="btn" data-act="morearchive">Show older tasks</button></div>`);
 }
 const whoFilter = () => `<div class="chips" role="group" aria-label="Filter by person">${[["all", "Everyone"], ["a", PEOPLE.a.name], ["b", PEOPLE.b.name], ["anyone", "Anyone"]].map(([k, l]) => `<button class="chip ${k}" data-act="who" data-v="${k}" aria-pressed="${ui.who === k}">${esc(l)}</button>`).join("")}</div>`;
 views.tasks = () => {
+  if (ui.when === "archive") return archived();
   const nav = forYou() + `<div class="bar">${subnav("when", [["now", "Today"], ["next", "Upcoming"], ["done", "Done"]], ui.when)}<button class="btn lib" data-act="library">${icon("book")}Library</button></div>`;
   if (!tasksReady()) return nav + `<p class="center">Fetching your chores…</p>`;
   if (ui.when === "next") return nav + whoFilter() + upcoming();
-  if (ui.when === "done") return nav + whoFilter() + finished();
+  if (ui.when === "done") return nav + whoFilter() + finished() + `<div class="row"><button class="btn" data-act="when" data-v="archive">Open the archive</button></div>`;
   const now = new Date(), eod = addDays(startOfDay(now), 1), list = openTasks().filter(t => !t.paused && t.dueAt && t.dueAt < eod);
   const done = S.tasks.filter(t => t.done && t.doneAt >= startOfDay(now)).sort((a, b) => b.doneAt - a.doneAt);
   return views.recapCard() + nav + `<div class="lanes">${[S.me, "both", other(), "anyone"].map(k => lane(k, list)).join("")}</div>` +
@@ -100,8 +111,9 @@ function detail(id) {
   const t = S.tasks.find(x => x.id === id); if (!t) return null;
   const st = steps(t), asked = t.handoff?.status === "asked", c = t.contactId && byId("contacts", t.contactId), pet = t.petId && byId("pets", t.petId);
   const b = (act, label, cls = "") => `<button class="btn ${cls}" data-act="${act}" data-id="${id}">${label}</button>`;
+  const prev = previous(t);
   return sheetHead(esc(t.title)) + `<p class="m">${pill(t.done && t.doneBy ? t.doneBy : t.assignee)}<span>${t.done ? `Done ${t.doneAt ? fmtDue(t.doneAt) : ""}` : t.paused ? "Paused" : t.dueAt ? fmtDue(t.dueAt) : "No date"}</span>${repeats(t) ? `<span>${icon("repeat")}${esc(repeatText(t))}</span>` : ""}${t.priority !== "med" ? `<span>${PRI[t.priority]} priority</span>` : ""}${pet ? `<span>${icon("pets")}${esc(pet.name)}</span>` : ""}</p>
-    ${t.homeAssignee && !t.done ? `<p class="hint">Just this once. Next time it goes back to ${esc(nameOf(t.homeAssignee))}.</p>` : ""}${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ""}
+    ${t.area !== "chore" ? `<p class="hint">${prev ? `Previously done on ${fmtDate(prev.doneAt)}` : "No earlier date recorded"}</p>` : ""}${t.homeAssignee && !t.done ? `<p class="hint">Just this once. Next time it goes back to ${esc(nameOf(t.homeAssignee))}.</p>` : ""}${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ""}
     ${st.length ? `<ul class="steps">${st.map(s => `<li><button data-act="tick" data-id="${id}" data-v="${s.id}" aria-pressed="${!!s.d}"><i>${icon("check")}</i><span>${esc(s.t)}</span></button></li>`).join("")}</ul>` : ""}
     ${c ? contactLine(c) : ""}${isBoth(t) && !t.done ? `<p class="both-note">${partsText(t)}.</p>` : ""}
     ${t.done ? (did(t, other()) ? `<div class="f">Say thanks</div>${thanksRow(t)}` : "") : asked ? (t.handoff.from === S.me ? `<div class="ask slim"><p>Waiting for ${esc(nameOf(t.handoff.to))} to answer.</p>${b("unask", "Cancel")}</div>` : `<div class="row">${b("decline", "Can't this time")}${b("accept", "I'll take it", "prim")}</div>`)
@@ -154,6 +166,7 @@ export function newTask(data) { // every new task goes through here so all field
   return { title: "", notes: "", assignee: "anyone", dueAt: null, recurrence: "none", recEvery: 1, recUnit: "day", recDays: [], recDom: null, priority: "med", notificationWorthy: false, area: "chore", kind: null, petId: null, contactId: null,
     checklist: {}, handoff: null, homeAssignee: null, paused: false, done: false, doneAt: null, doneBy: null, thanks: {}, spawned: false, series: null, seq: 0, nextId: null, act: "added", ...(data.assignee === "both" ? { parts: {} } : {}), ...data };
 }
+export const pastDay = k => new Date(Math.min(at(new Date(k + "T00:00"), 12), Date.now()));
 const same = (a, b) => (a instanceof Date ? +a : JSON.stringify(a ?? null)) === (b instanceof Date ? +b : JSON.stringify(b ?? null));
 forms.task = f => {
   const { out, dueAt, rows, last, petId, contactId } = readForm(f), { id, lib, area, kind } = f.dataset, err = m => { $(".err", f).textContent = m; };
@@ -175,11 +188,11 @@ forms.task = f => {
     if (Object.keys(diff).length) patch("tasks", id, { ...diff, act: "edited" }); return;
   }
   const base = { ...out, ...extra, area, kind: kind || null, checklist: toChecklist(rows.map(r => r.t)) }, ops = [["put", "tasks", newId("tasks"), newTask(base)]];
-  if (last && out.recurrence === "after") ops.push(["put", "tasks", newId("tasks"), newTask({ ...base, recurrence: "none", notificationWorthy: false, checklist: {}, done: true, doneAt: at(new Date(last + "T00:00"), 12), dueAt: null, act: "logged" })]);
+  if (last && out.recurrence === "after") ops.push(["put", "tasks", newId("tasks"), newTask({ ...base, recurrence: "none", notificationWorthy: false, checklist: {}, done: true, doneAt: pastDay(last), dueAt: null, act: "logged" })]);
   batch(ops); closeSheet(); if (out.assignee !== S.me) toast(out.assignee === "both" ? "Added for both of you" : out.assignee === "anyone" ? "Added for whoever's free" : `Added for ${nameOf(out.assignee)}`);
 };
 changes.rep = e => e.form.querySelectorAll("[data-for]").forEach(x => { x.hidden = x.dataset.for !== e.value; });
-changes.last = e => { if (!e.value) return; const f = e.form, d = addUnits(new Date(e.value + "T21:00"), +f.after.value || 1, f.afterUnit.value); f.due.value = toInput(d < new Date() ? evening(new Date()) : d); };
+changes.last = e => { if (!e.value) return; const f = e.form, d = addUnits(evening(new Date(e.value + "T00:00")), +f.after.value || 1, f.afterUnit.value); f.due.value = toInput(d < new Date() ? evening(new Date()) : d); };
 actions.rmstep = el => { const box = $("#steps"); el.closest(".steprow").remove(); if (!box.children.length) box.insertAdjacentHTML("beforeend", stepRow()); };
 document.addEventListener("input", e => { if (e.target.name === "step" && e.target.value && !e.target.closest(".steprow").nextElementSibling && $("#steps").children.length < 30) $("#steps").insertAdjacentHTML("beforeend", stepRow()); });
 document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.name === "step") { e.preventDefault(); e.target.closest(".steprow").nextElementSibling?.querySelector("input").focus(); } });
@@ -218,7 +231,8 @@ actions.tick = el => { const t = get(el), s = t?.checklist[el.dataset.v]; if (s)
 actions.skip = el => { const t = get(el); if (!t) return; const d = nextDue(t, new Date(), true); patch("tasks", t.id, { dueAt: d, act: "skipped", ...(isBoth(t) ? { parts: {} } : {}) }); closeSheet(); toast(`Skipped. Next: ${fmtDue(d)}`); };
 actions.pause = el => { const t = get(el); if (!t) return; const p = { paused: !t.paused, act: t.paused ? "resumed" : "paused" }; if (t.paused && t.dueAt && t.dueAt < new Date()) p.dueAt = nextDue(t, new Date(), true); patch("tasks", t.id, p); closeSheet(); toast(t.paused ? "Back on" : "Paused. Find it under Upcoming."); };
 actions.deltask = el => { const t = get(el); if (t && confirm(`Delete “${t.title}” for both of you?`)) { closeSheet(); remove("tasks", t.id); } };
-actions.when = el => { ui.when = el.dataset.v; render(); window.scrollTo(0, 0); };
+actions.when = el => { ui.when = el.dataset.v; ui.when === "archive" ? loadArchive(archiveCut()) : closeArchive(); render(); window.scrollTo(0, 0); };
+actions.morearchive = () => { loadArchive(archiveCut(), S.archive.n + 60); render(); };
 actions.who = el => { ui.who = el.dataset.v; render(); };
 actions.thank = el => { const t = get(el), v = el.dataset.v; if (t) patch("tasks", t.id, { [`thanks.${S.me}`]: t.thanks?.[S.me] === v ? deleteField() : v, act: "thanked" }); };
 actions.seen = el => { seen.add("tk_dismiss", el.dataset.id); render(); };

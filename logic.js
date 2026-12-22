@@ -9,8 +9,10 @@ export const startOfDay = d => { const x = new Date(d); x.setHours(0, 0, 0, 0); 
 export const weekStart = d => { const x = startOfDay(d); return addDays(x, -((x.getDay() + 6) % 7)); }; // Monday
 export const toInput = d => `${dkey(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const at = (d, h) => { const x = startOfDay(d); x.setHours(h); return x; };
-// Default due time: 9 pm, or the end of the day once 9 pm has passed.
-export const evening = d => { const x = at(d, 21); if (x < new Date() && dkey(x) === dkey(new Date())) x.setHours(23, 59); return x; };
+// Default due time (set in Settings), or the end of the day once that time has passed.
+let due = [21, 0];
+export const setDueTime = s => { const [h, m] = String(s).split(":").map(Number); if (h >= 0 && h < 24 && m >= 0 && m < 60) due = [h, m]; };
+export const evening = d => { const x = new Date(d); x.setHours(...due, 0, 0); if (x < new Date() && dkey(x) === dkey(new Date())) x.setHours(23, 59); return x; };
 
 function addMonths(d, n, dom) { // clamps 31 Jan -> 28 Feb, then returns to the 31st in March
   const x = new Date(d), want = dom || x.getDate();

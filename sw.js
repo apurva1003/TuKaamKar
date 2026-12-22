@@ -1,8 +1,8 @@
 /* TuKaamKar service worker: offline copy of the app + showing notifications.
    App files come from the network first (so an update shows on the next open) and from the saved copy when offline or slow.
    It does NOT create alerts by itself. The `push` handler is ready for FCM if you add a server later. */
-const V = "tukaamkar-v3";
-const SHELL = ["./", "index.html", "styles.css", "config.js", "app.js", "store.js", "ui.js", "logic.js", "tasks.js", "library.js", "meals.js", "shopping.js", "care.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const V = "tukaamkar-v4";
+const SHELL = ["./", "index.html", "styles.css", "config.js", "app.js", "store.js", "ui.js", "logic.js", "tasks.js", "library.js", "meals.js", "shopping.js", "care.js", "household.js", "settings.js", "alerts.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
 const LIBS = ["www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"]; // versioned files, safe to keep
 
 self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" }))))); self.skipWaiting(); });

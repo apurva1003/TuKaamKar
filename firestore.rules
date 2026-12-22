@@ -36,7 +36,7 @@ service cloud.firestore {
     }
     function taskExtra(d) {
       return d.get('area', 'chore') in ['chore', 'home', 'pet']
-        && d.get('kind', null) in [null, 'vet', 'vaccine', 'deworm', 'tick', 'groom']
+        && idOrNull(d.get('kind', null))
         && idOrNull(d.get('petId', null)) && idOrNull(d.get('contactId', null))
         && idOrNull(d.get('series', null)) && idOrNull(d.get('nextId', null))
         && d.get('seq', 0) is int && d.get('paused', false) is bool
@@ -64,9 +64,10 @@ service cloud.firestore {
     }
 
     function validMeal(d) {
-      return only(d, ['date', 'slot', 'source', 'dish', 'cook', 'place', 'note']) && stamped(d)
+      return only(d, ['date', 'slot', 'source', 'dish', 'cook', 'place', 'note', 'ingredients']) && stamped(d)
         && name(d.date, 10) && d.slot in ['breakfast', 'lunch', 'dinner'] && d.source in ['home', 'order', 'out']
-        && text(d.dish, 100) && d.cook in [null, 'a', 'b', 'both', 'other'] && text(d.place, 100) && text(d.note, 300);
+        && text(d.dish, 100) && d.cook in [null, 'a', 'b', 'both', 'other'] && text(d.place, 100) && text(d.note, 300)
+        && d.get('ingredients', []) is list && d.get('ingredients', []).size() <= 40;
     }
     function validDish(d) {
       return only(d, ['name', 'veg', 'mins', 'ingredients', 'notes']) && stamped(d)
@@ -94,6 +95,17 @@ service cloud.firestore {
       return only(d, ['name', 'notes', 'vetId']) && stamped(d) && name(d.name, 60) && text(d.notes, 1000) && idOrNull(d.vetId);
     }
 
+    // Settings you share: stores, sections, pet care tasks, archive days, usual due time.
+    function validHousehold(d) {
+      return only(d, ['stores', 'sections', 'care', 'archiveDays', 'dueTime']) && stamped(d)
+        && d.get('stores', []) is list && d.get('stores', []).size() <= 40
+        && d.get('sections', []) is list && d.get('sections', []).size() <= 40
+        && d.get('care', []) is list && d.get('care', []).size() <= 30
+        && d.get('archiveDays', 7) is int && d.get('archiveDays', 7) >= 1 && d.get('archiveDays', 7) <= 365
+        && text(d.get('dueTime', ''), 5);
+    }
+
+    match /household/{id} { allow read: if allowed(); allow create, update: if allowed() && validHousehold(request.resource.data); }
     match /meals/{id}    { allow read, delete: if allowed(); allow create, update: if allowed() && validMeal(request.resource.data); }
     match /dishes/{id}   { allow read, delete: if allowed(); allow create, update: if allowed() && validDish(request.resource.data); }
     match /shopping/{id} { allow read, delete: if allowed(); allow create, update: if allowed() && validItem(request.resource.data); }
@@ -102,9 +114,10 @@ service cloud.firestore {
     match /repairs/{id}  { allow read, delete: if allowed(); allow create, update: if allowed() && validRepair(request.resource.data); }
     match /pets/{id}     { allow read, delete: if allowed(); allow create, update: if allowed() && validPet(request.resource.data); }
 
-    // Each person's own alert settings.
+    // Each person's own alert and colour settings.
     match /users/{uid} {
-      function validSettings(d) { return d.keys().hasOnly(['notifyEnabled', 'leadMinutes']) && d.notifyEnabled is bool && d.leadMinutes in [15, 60, 180]; }
+      function validSettings(d) { return d.keys().hasOnly(['notifyEnabled', 'leadMinutes', 'theme', 'mode']) && d.notifyEnabled is bool && d.leadMinutes in [15, 60, 180]
+        && text(d.get('theme', ''), 20) && text(d.get('mode', ''), 10); }
       allow read: if allowed() && request.auth.uid == uid;
       allow create, update: if allowed() && request.auth.uid == uid && validSettings(request.resource.data);
     }

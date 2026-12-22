@@ -13,6 +13,7 @@ const P = {
   shopping: '<path d="M5 8h14l1 13H4zM8.500 11V7a3.500 3.500 0 0 1 7 0v4"/>',
   house: '<path d="M3 11.500L12 4l9 7.500M5.500 10v10.500h13V10M10 20.500v-6h4v6"/>',
   pets: '<path d="M8 17c0-2.500 2-4.500 4-4.500s4 2 4 4.500-2 3-4 3-4-.500-4-3z"/><circle cx="5.500" cy="11.500" r="1.600"/><circle cx="9.500" cy="7" r="1.700"/><circle cx="14.500" cy="7" r="1.700"/><circle cx="18.500" cy="11.500" r="1.600"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2.200 2.200M16.200 16.200l2.200 2.200M18.400 5.600l-2.200 2.200M7.800 16.200l-2.200 2.200"/><circle cx="12" cy="12" r="6"/>',
   gear: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   recap: '<rect x="4" y="5" width="16" height="16" rx="3"/><path d="M4 10h16M8.500 3v4M15.500 3v4M9 15.500l2 2 4-4"/>',
   book: '<path d="M5 4h11a3 3 0 0 1 3 3v13H8a3 3 0 0 1-3-3zM5 17a3 3 0 0 1 3-3h11"/>',
@@ -57,7 +58,7 @@ const keyOf = e => e.id ? "#" + CSS.escape(e.id) : e.dataset?.act ? `[data-act="
 export function swap(root, html) {
   if (root._html === html && root.firstChild) return;
   const f = root.contains(document.activeElement) ? document.activeElement : null, key = f && keyOf(f);
-  const typed = [...root.querySelectorAll("input[id],textarea[id]")].map(e => [e.id, e.value]), sel = f?.type === "text" ? [f.selectionStart, f.selectionEnd] : null;
+  const typed = [...root.querySelectorAll("input[id],textarea[id]")].filter(e => e.value !== e.defaultValue).map(e => [e.id, e.value]), sel = f?.type === "text" ? [f.selectionStart, f.selectionEnd] : null;
   root.innerHTML = html; root._html = html;
   typed.forEach(([id, v]) => { const e = root.querySelector("#" + CSS.escape(id)); if (e) e.value = v; });
   if (key) { const e = root.querySelector(key); e?.focus({ preventScroll: true }); if (e && sel) e.setSelectionRange(...sel); }

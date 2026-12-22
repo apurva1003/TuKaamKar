@@ -15,6 +15,7 @@ If you see "Firebase is blocking some lists", step 1 wasn't published.
 | `index.html`, `styles.css`, `app.js` | Page, design, sign-in, navigation, recap, settings, alerts |
 | `store.js`, `ui.js`, `logic.js` | Firebase sync, shared interface code, dates and repeats |
 | `tasks.js`, `meals.js`, `shopping.js`, `care.js` | The tabs (`care.js` holds House and Pets) |
+| `settings.js`, `household.js`, `alerts.js` | Settings tab, the settings you share, notifications |
 | `library.js` | The ready-made chores. Edit this to change the built-in list |
 | `sw.js`, `manifest.json`, icons | Install to home screen, offline use |
 | `firestore.rules` | Who can read and write, and what valid data looks like |
@@ -25,7 +26,7 @@ If you see "Firebase is blocking some lists", step 1 wasn't published.
 2. Authentication > Get started > Email/Password > Enable. Under Users, add both accounts. Put the same emails in `config.js` and in `allowed()` in `firestore.rules`.
 3. Firestore Database > Create database > Production mode. Publish `firestore.rules`.
 4. Host the files on GitHub Pages (Settings > Pages > main, root). Add `YOUR_USERNAME.github.io` under Authentication > Settings > Authorized domains.
-5. Android: Chrome > menu > Install app. iPhone (iOS 16.4+): Safari > Share > Add to Home Screen, and open it from that icon. Then Settings (top right) > Enable notifications.
+5. Android: Chrome > menu > Install app. iPhone (iOS 16.4+): Safari > Share > Add to Home Screen, and open it from that icon. Then Settings > Enable notifications.
 
 ## Alerts
 There is no server, so alerts come from the app while it is open or recently used. A closed app alerts when you next open it. Only tasks with "Alert us about this task" switched on alert you. Hand-off requests always show inside the app, whatever the alert setting.
@@ -36,17 +37,18 @@ Every document also has `createdBy`, `createdByName`, `createdAt`, `updatedBy`, 
 | Collection | Fields |
 |---|---|
 | `tasks` | title, notes, assignee (`a`/`b`/`both`/`anyone`), dueAt, priority, notificationWorthy, done, doneAt, doneBy, recurrence (`none`/`daily`/`weekly`/`monthly`/`weekdays`/`after`), recEvery, recUnit, recDays, recDom, paused, checklist (map of steps), handoff (from, to, note, status), homeAssignee, parts (who has ticked a "both" task), thanks, area (`chore`/`home`/`pet`), kind, petId, contactId, spawned, series, seq, nextId, act |
-| `meals` | id is `date_slot`: date, slot, source (`home`/`order`/`out`), dish, cook, place, note |
+| `meals` | id is `date_slot`: date, slot, source (`home`/`order`/`out`), dish, cook, place, note, ingredients (list) |
 | `dishes` | name, veg, mins, ingredients (list), notes |
 | `shopping` | name, qty, section, store, got, gotAt, times |
 | `library` | title, notes, assignee, priority, repeat fields, area, steps (list) |
 | `contacts` | name, role, phone, notes |
 | `repairs` | title, date, contactId, fixedBy, cost, notes |
 | `pets` | name, notes, vetId |
-| `users/{uid}` | notifyEnabled, leadMinutes |
+| `household/main` | stores, sections, care (pet care tasks), archiveDays, dueTime |
+| `users/{uid}` | notifyEnabled, leadMinutes, theme, mode |
 
 Maintenance and pet care are ordinary tasks with an `area`, which is why they can be handed off, ticked and thanked too.
-The app loads open tasks, 45 days of finished ones, and the full house and pet history.
+The app loads open tasks, 45 days of finished ones (for the recap), and the full house and pet history. The archive is a view of older finished tasks, not a separate copy; it loads only when opened, and nothing is deleted.
 
 ## Free plan limits
 Firestore's free daily allowance is commonly quoted as 50,000 reads and 20,000 writes. Two people stay far below that. Current numbers: https://firebase.google.com/pricing

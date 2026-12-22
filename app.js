@@ -1,16 +1,16 @@
-/* TuKaamKar: sign-in, navigation, Sunday recap, settings and alerts.
-   ALERTS, HONEST NOTE: there is no server on the free plan, so alerts are made by this page while it is open
-   or recently running, and shown through sw.js. A closed app alerts when it is next opened.
-   To add real push later: get an FCM token here, store it in users/{uid}, and send from a server. */
-import { S, PEOPLE, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, saveSettings, other, nameOf, patch } from "./store.js";
-import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, options, field, toast, render, schedule } from "./ui.js";
-import { weekStart, addDays, startOfDay, dkey, fmtDue, at, DAY } from "./logic.js";
-import { badge, thanksRow, openTasks, seen, settleBoth, myPart } from "./tasks.js";
+/* TuKaamKar: sign-in, navigation and the Sunday recap. */
+import { S, PEOPLE, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, other, nameOf, patch } from "./store.js";
+import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, toast, render, schedule } from "./ui.js";
+import { weekStart, addDays, startOfDay, dkey, fmtDue, evening, DAY } from "./logic.js";
+import { badge, thanksRow, openTasks, seen } from "./tasks.js";
 import { SLOTS } from "./meals.js";
 import { pendingItems } from "./shopping.js";
 import "./care.js";
+import { applyTheme } from "./settings.js";
+import { applyHousehold } from "./household.js";
+import { notice, tick, resetNotice } from "./alerts.js";
 
-const TABS = [["tasks", "Tasks"], ["meals", "Meals"], ["shopping", "Shopping"], ["house", "House"], ["pets", "Pets"]];
+const TABS = [["tasks", "Tasks"], ["meals", "Meals"], ["shopping", "Shopping"], ["house", "House"], ["pets", "Pets"], ["settings", "Settings"]];
 
 /* ---------- Sign-in ---------- */
 function showLogin(msg = "") {
@@ -26,8 +26,8 @@ onAuthStateChanged(auth, u => {
   const me = Object.keys(PEOPLE).find(k => PEOPLE[k].email.toLowerCase() === (u.email || "").toLowerCase());
   if (!me) { signOut(auth); return showLogin("This account isn't part of TuKaamKar."); }
   S.user = u; S.me = me; const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) S.tab = h;
-  $("#app").innerHTML = `<header class="top"><div><h1>TuKaamKar</h1><p id="today"></p></div><button class="icon" data-act="recap" aria-label="Weekly recap">${icon("recap")}</button><button class="icon" data-act="settings" aria-label="Settings">${icon("gear")}</button></header><div id="banner"></div><main id="view"></main><nav class="tabs" id="tabs" aria-label="Sections"></nav>`;
-  firstLoad = true; connect({ onChange: schedule, onTasks: notice }); render();
+  $("#app").innerHTML = `<header class="top"><div><h1>TuKaamKar</h1><p id="today"></p></div><button class="icon" data-act="recap" aria-label="Weekly recap">${icon("recap")}</button></header><div id="banner"></div><main id="view"></main><nav class="tabs" id="tabs" aria-label="Sections"></nav>`;
+  resetNotice(); connect({ onChange: () => { applyHousehold(); applyTheme(); schedule(); }, onTasks: notice }); render();
   timers.push(setInterval(tick, 30000), setInterval(render, 60000));
 });
 setFailHandler((what, e) => toast(e.code === "permission-denied" ? `Firebase refused to ${what}. Check that the newest firestore.rules are published.` : `Couldn't ${what}. The change was undone.`, 7000));
@@ -71,43 +71,8 @@ function recap() {
     ${latest ? `<h3>${now.getDay() === 0 ? "Next week" : "Rest of this week"}</h3>${ahead.length ? `<ul class="rl plain">${ahead.slice(0, 8).map(t => li(t, `<span class="when">${fmtDue(t.dueAt)}</span>`)).join("")}</ul>${ahead.length > 8 ? `<p class="hint">and ${ahead.length - 8} more</p>` : ""}` : `<p class="none">Nothing scheduled yet.</p>`}
     ${free > 0 ? `<p>${free} meal${free > 1 ? "s" : ""} not planned yet.</p><div class="row"><button class="btn prim" data-act="planmeals">Plan meals</button></div>` : ""}` : ""}`;
 }
-actions.tomorrow = el => patch("tasks", el.dataset.id, { dueAt: at(addDays(new Date(), 1), 21), act: "edited" });
+actions.tomorrow = el => patch("tasks", el.dataset.id, { dueAt: evening(addDays(new Date(), 1)), act: "edited" });
 actions.planmeals = () => { closeSheet(); S.tab = "meals"; history.replaceState(null, "", "#meals"); render(); window.scrollTo(0, 0); };
-
-/* ---------- Settings and alerts ---------- */
-const canNotify = () => "Notification" in window && "serviceWorker" in navigator;
-const notifyOn = () => canNotify() && S.settings.notifyEnabled && Notification.permission === "granted";
-actions.settings = () => openSheet(() => {
-  const perm = canNotify() ? Notification.permission : "unsupported", ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone;
-  return sheetHead("Settings") + `<p class="hint">Signed in as ${esc(S.user?.email)}</p>${perm === "default" ? `<div class="row"><button class="btn prim" data-act="allow">Enable notifications</button></div>` : ""}
-    ${perm === "denied" ? `<p class="err">Notifications are blocked. Allow them for this site in your browser or phone settings.</p>` : ""}${perm === "unsupported" ? `<p class="err">${ios ? "On iPhone, first add TuKaamKar to your Home Screen (Share, then Add to Home Screen) and open it from there." : "This browser can't show notifications."}</p>` : ""}
-    <label class="sw"><input type="checkbox" id="non" data-change="non" ${notifyOn() ? "checked" : ""} ${perm !== "granted" ? "disabled" : ""}> Notifications on this account</label>
-    ${field("lead", "Remind me before a task is due", `<select id="lead" data-change="lead">${options([[15, "15 minutes"], [60, "1 hour"], [180, "3 hours"]], S.settings.leadMinutes)}</select>`)}
-    <p class="hint">Only tasks with “Alert us about this task” switched on ever alert you. Alerts need the app to be open or recently used.</p><div class="row"><button class="btn" data-act="signout">Sign out</button></div>`;
-});
-changes.non = e => { S.settings.notifyEnabled = e.checked; saveSettings(); };
-changes.lead = e => { S.settings.leadMinutes = +e.value; saveSettings(); };
-actions.signout = () => { closeSheet(); signOut(auth); };
-actions.allow = async () => { if (await Notification.requestPermission() === "granted") { S.settings.notifyEnabled = true; saveSettings(); show("Notifications are on", "We'll only ping you for tasks with alerts on.", "hello"); } render(); };
-async function show(title, body, tag) { if (!notifyOn()) return; const r = await navigator.serviceWorker.ready; r.showNotification(title, { body, tag, icon: "icon-192.png", badge: "icon-192.png" }); }
-const once = k => { if (seen.get("tk_seen").includes(k)) return false; seen.add("tk_seen", k); return true; };
-let firstLoad = true;
-const SAY = { added: "added a task", edited: "changed a task", finished: "finished a task", part: "did their part. Your turn", reopened: "reopened a task", asked: "asks: can you take this one?", took: "took a task", declined: "can't take this one", thanked: "thanked you" };
-function notice(before, now) { // the OTHER person did something to a task with alerts on
-  settleBoth();
-  if (firstLoad) { firstLoad = false; tick(); return; }
-  const old = new Map(before.map(t => [t.id, t]));
-  now.forEach(t => { const o = old.get(t.id), say = SAY[t.act || "edited"];
-    if (!t.notificationWorthy || t.pending || t.updatedBy === S.user.uid || !say || !t.updatedAt || (o && +o.updatedAt === +t.updatedAt) || Date.now() - t.updatedAt > DAY) return;
-    if (once(`chg:${t.id}:${+t.updatedAt}`)) show(`${t.updatedByName} ${say}`, t.title, "chg-" + t.id); });
-  tick();
-}
-function tick() { // my tasks (or anyone's) that are due soon or overdue
-  if (!notifyOn()) return; const now = Date.now(), lead = S.settings.leadMinutes * 6e4;
-  S.tasks.filter(t => t.notificationWorthy && !t.done && !t.paused && t.dueAt && (t.assignee === S.me || t.assignee === "anyone" || (t.assignee === "both" && !myPart(t)))).forEach(t => { const due = +t.dueAt;
-    if (due <= now) { if (once(`over:${t.id}:${due}`)) show("Overdue", t.title, "over-" + t.id); }
-    else if (due - now <= lead && once(`soon:${t.id}:${due}`)) show("Due soon", `${t.title}, ${fmtDue(t.dueAt)}`, "soon-" + t.id); });
-}
 
 /* ---------- Events ---------- */
 document.addEventListener("click", e => { const el = e.target.closest("[data-act]"); if (el && !el.disabled) actions[el.dataset.act]?.(el); });
