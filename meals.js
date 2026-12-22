@@ -45,7 +45,7 @@ actions.cell = el => {
     <div data-change="src">${seg("source", SRC, m.source, "Where the food comes from")}</div>
     <div data-src="home" ${m.source === "home" ? "" : "hidden"}>${field("mf-dish", "Dish", `<input id="mf-dish" name="dish" type="text" maxlength="100" list="mf-dishes" autocomplete="off" value="${esc(m.dish)}"><datalist id="mf-dishes">${top.map(d => `<option value="${esc(d.name)}">`).join("")}</datalist>`)}
       ${top.length ? `<div class="chips tight">${top.slice(0, 8).map(d => `<button type="button" class="chip" data-act="pickdish" data-v="${esc(d.name)}">${esc(d.name)}</button>`).join("")}</div>` : ""}
-      <div class="f">Who makes it</div>${seg("cook", [["a", esc(nameOf("a")), "a"], ["b", esc(nameOf("b")), "b"], ["both", "Both", "anyone"], ["other", "Someone else"]], m.cook || S.me, "Who makes it")}
+      <div class="f">Who makes it</div>${seg("cook", [["a", esc(nameOf("a")), "a"], ["b", esc(nameOf("b")), "b"], ["both", "Both", "both"], ["other", "Someone else"]], m.cook || S.me, "Who makes it")}
       <label class="sw"><input type="checkbox" name="keep" checked> Save new dishes to the dish library</label></div>
     <div data-src="outside" ${m.source === "home" ? "hidden" : ""}>${field("mf-place", "From where? (optional)", `<input id="mf-place" name="place" type="text" maxlength="100" list="mf-places" autocomplete="off" value="${esc(m.place)}"><datalist id="mf-places">${places.map(p => `<option value="${esc(p)}">`).join("")}</datalist>`)}</div>
     ${field("mf-note", "Note", `<input id="mf-note" name="note" type="text" maxlength="300" value="${esc(m.note)}" placeholder="Soak the rajma the night before">`)}

@@ -30,7 +30,7 @@ service cloud.firestore {
     // Fields read with get(name, default) are newer, so tasks from the first version stay editable.
     function taskCore(d) {
       return name(d.title, 200) && text(d.notes, 2000)
-        && d.assignee in ['a', 'b', 'anyone'] && d.priority in ['low', 'med', 'high']
+        && d.assignee in ['a', 'b', 'both', 'anyone'] && d.priority in ['low', 'med', 'high']
         && d.notificationWorthy is bool && d.done is bool && d.spawned is bool
         && timeOrNull(d.dueAt) && timeOrNull(d.doneAt);
     }
@@ -42,15 +42,16 @@ service cloud.firestore {
         && d.get('seq', 0) is int && d.get('paused', false) is bool
         && (d.get('recDom', null) == null || d.recDom is int)
         && d.get('homeAssignee', null) in [null, 'a', 'b', 'anyone']
-        && d.get('doneBy', null) in [null, 'a', 'b']
+        && d.get('doneBy', null) in [null, 'a', 'b', 'both']
         && d.get('checklist', {}) is map && d.get('checklist', {}).size() <= 40
         && d.get('thanks', {}) is map && d.get('thanks', {}).keys().hasOnly(['a', 'b'])
+        && d.get('parts', {}) is map && d.get('parts', {}).keys().hasOnly(['a', 'b'])
         && (d.get('handoff', null) == null || d.handoff.keys().hasOnly(['from', 'to', 'note', 'status']))
         && text(d.get('act', ''), 20);
     }
     function taskFields(d) {
       return only(d, ['title', 'notes', 'assignee', 'dueAt', 'recurrence', 'recEvery', 'recUnit', 'recDays', 'recDom', 'priority', 'notificationWorthy',
-        'area', 'kind', 'petId', 'contactId', 'checklist', 'handoff', 'homeAssignee', 'paused', 'done', 'doneAt', 'doneBy', 'thanks',
+        'area', 'kind', 'petId', 'contactId', 'checklist', 'handoff', 'homeAssignee', 'paused', 'done', 'doneAt', 'doneBy', 'parts', 'thanks',
         'spawned', 'series', 'seq', 'nextId', 'act']);
     }
     function validTask(d) { return taskFields(d) && stamped(d) && taskCore(d) && repeat(d) && taskExtra(d); }
@@ -79,7 +80,7 @@ service cloud.firestore {
     }
     function validLibrary(d) {
       return only(d, ['title', 'notes', 'assignee', 'priority', 'notificationWorthy', 'recurrence', 'recEvery', 'recUnit', 'recDays', 'area', 'kind', 'steps']) && stamped(d)
-        && name(d.title, 200) && text(d.notes, 2000) && d.assignee in ['a', 'b', 'anyone'] && d.priority in ['low', 'med', 'high']
+        && name(d.title, 200) && text(d.notes, 2000) && d.assignee in ['a', 'b', 'both', 'anyone'] && d.priority in ['low', 'med', 'high']
         && d.notificationWorthy is bool && repeat(d) && d.area in ['chore', 'home'] && d.steps is list && d.steps.size() <= 30;
     }
     function validContact(d) {

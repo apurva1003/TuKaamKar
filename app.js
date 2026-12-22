@@ -5,7 +5,7 @@
 import { S, PEOPLE, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, saveSettings, other, nameOf, patch } from "./store.js";
 import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, options, field, toast, render, schedule } from "./ui.js";
 import { weekStart, addDays, startOfDay, dkey, fmtDue, at, DAY } from "./logic.js";
-import { badge, thanksRow, openTasks, seen } from "./tasks.js";
+import { badge, thanksRow, openTasks, seen, settleBoth, myPart } from "./tasks.js";
 import { SLOTS } from "./meals.js";
 import { pendingItems } from "./shopping.js";
 import "./care.js";
@@ -58,12 +58,13 @@ actions.recapweek = el => { recapBack = Math.min(4, Math.max(0, recapBack + +el.
 function recap() {
   const s = recapWeek(), e = addDays(s, 7), now = new Date(), p = other(), f = d => d.toLocaleDateString([], { day: "numeric", month: "short" }), latest = recapBack === 0;
   const done = S.tasks.filter(t => t.done && t.act !== "logged" && t.doneAt >= s && t.doneAt < e).sort((a, b) => a.doneAt - b.doneAt), slipped = latest ? openTasks().filter(t => !t.paused && t.dueAt && t.dueAt < now) : [];
-  const by = t => t.doneBy || t.assignee, theirs = done.filter(t => by(t) === p), mine = done.filter(t => by(t) !== p), next = addDays(weekStart(now), 7), end = addDays(next, 7);
+  const by = t => t.doneBy || t.assignee, theirs = done.filter(t => by(t) === p), shared = done.filter(t => by(t) === "both"), mine = done.filter(t => ![p, "both"].includes(by(t))), next = addDays(weekStart(now), 7), end = addDays(next, 7);
   const [ns, ne] = now.getDay() === 0 ? [next, end] : [startOfDay(now), next], ahead = openTasks().filter(t => !t.paused && t.dueAt >= ns && t.dueAt < ne && t.dueAt >= now), meals = S.meals.filter(m => m.date >= dkey(s) && m.date < dkey(e)), out = meals.filter(m => m.source !== "home").length;
   const free = Math.round((ne - ns) / DAY) * SLOTS.length - S.meals.filter(m => m.date >= dkey(ns) && m.date < dkey(ne)).length;
   const li = (t, x = "") => `<li><span>${esc(t.title)}</span>${x}</li>`;
   return sheetHead("Weekly recap") + `<div class="wk"><button class="icon" data-act="recapweek" data-v="1" aria-label="Earlier week" ${recapBack >= 4 ? "disabled" : ""}>${icon("left")}</button><h3>${f(s)} to ${f(addDays(e, -1))}</h3><button class="icon" data-act="recapweek" data-v="-1" aria-label="Later week" ${latest ? "disabled" : ""}>${icon("right")}</button></div>
     <p class="big">${done.length ? `Together you finished ${done.length} thing${done.length > 1 ? "s" : ""}.` : "Nothing was ticked off this week."}</p>${meals.length ? `<p class="hint">${meals.length - out} meals cooked at home, ${out} from outside.</p>` : ""}
+    ${shared.length ? `<section class="lane both"><h3>You did together</h3><ul class="rl">${shared.map(t => li(t, t.doneBy ? thanksRow(t) : "")).join("")}</ul></section>` : ""}
     ${theirs.length ? `<section class="lane ${p}"><h3>${esc(nameOf(p))} took care of</h3><ul class="rl">${theirs.map(t => li(t, t.doneBy ? thanksRow(t) : "")).join("")}</ul></section>` : ""}
     ${mine.length ? `<section class="lane ${S.me}"><h3>You took care of</h3><ul class="rl">${mine.map(t => li(t, t.thanks?.[p] ? `<span>${t.thanks[p]}</span>` : "")).join("")}</ul></section>` : ""}
     ${slipped.length ? `<h3>Still open</h3><ul class="rl plain">${slipped.map(t => li(t, `<button class="btn" data-act="tomorrow" data-id="${t.id}">Move to tomorrow</button>`)).join("")}</ul>` : ""}
@@ -91,8 +92,9 @@ actions.allow = async () => { if (await Notification.requestPermission() === "gr
 async function show(title, body, tag) { if (!notifyOn()) return; const r = await navigator.serviceWorker.ready; r.showNotification(title, { body, tag, icon: "icon-192.png", badge: "icon-192.png" }); }
 const once = k => { if (seen.get("tk_seen").includes(k)) return false; seen.add("tk_seen", k); return true; };
 let firstLoad = true;
-const SAY = { added: "added a task", edited: "changed a task", finished: "finished a task", reopened: "reopened a task", asked: "asks: can you take this one?", took: "took a task", declined: "can't take this one", thanked: "thanked you" };
+const SAY = { added: "added a task", edited: "changed a task", finished: "finished a task", part: "did their part. Your turn", reopened: "reopened a task", asked: "asks: can you take this one?", took: "took a task", declined: "can't take this one", thanked: "thanked you" };
 function notice(before, now) { // the OTHER person did something to a task with alerts on
+  settleBoth();
   if (firstLoad) { firstLoad = false; tick(); return; }
   const old = new Map(before.map(t => [t.id, t]));
   now.forEach(t => { const o = old.get(t.id), say = SAY[t.act || "edited"];
@@ -102,7 +104,7 @@ function notice(before, now) { // the OTHER person did something to a task with 
 }
 function tick() { // my tasks (or anyone's) that are due soon or overdue
   if (!notifyOn()) return; const now = Date.now(), lead = S.settings.leadMinutes * 6e4;
-  S.tasks.filter(t => t.notificationWorthy && !t.done && !t.paused && t.dueAt && (t.assignee === S.me || t.assignee === "anyone")).forEach(t => { const due = +t.dueAt;
+  S.tasks.filter(t => t.notificationWorthy && !t.done && !t.paused && t.dueAt && (t.assignee === S.me || t.assignee === "anyone" || (t.assignee === "both" && !myPart(t)))).forEach(t => { const due = +t.dueAt;
     if (due <= now) { if (once(`over:${t.id}:${due}`)) show("Overdue", t.title, "over-" + t.id); }
     else if (due - now <= lead && once(`soon:${t.id}:${due}`)) show("Due soon", `${t.title}, ${fmtDue(t.dueAt)}`, "soon-" + t.id); });
 }

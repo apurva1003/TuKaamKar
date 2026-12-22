@@ -35,7 +35,7 @@ Every document also has `createdBy`, `createdByName`, `createdAt`, `updatedBy`, 
 
 | Collection | Fields |
 |---|---|
-| `tasks` | title, notes, assignee (`a`/`b`/`anyone`), dueAt, priority, notificationWorthy, done, doneAt, doneBy, recurrence (`none`/`daily`/`weekly`/`monthly`/`weekdays`/`after`), recEvery, recUnit, recDays, recDom, paused, checklist (map of steps), handoff (from, to, note, status), homeAssignee, thanks, area (`chore`/`home`/`pet`), kind, petId, contactId, spawned, series, seq, nextId, act |
+| `tasks` | title, notes, assignee (`a`/`b`/`both`/`anyone`), dueAt, priority, notificationWorthy, done, doneAt, doneBy, recurrence (`none`/`daily`/`weekly`/`monthly`/`weekdays`/`after`), recEvery, recUnit, recDays, recDom, paused, checklist (map of steps), handoff (from, to, note, status), homeAssignee, parts (who has ticked a "both" task), thanks, area (`chore`/`home`/`pet`), kind, petId, contactId, spawned, series, seq, nextId, act |
 | `meals` | id is `date_slot`: date, slot, source (`home`/`order`/`out`), dish, cook, place, note |
 | `dishes` | name, veg, mins, ingredients (list), notes |
 | `shopping` | name, qty, section, store, got, gotAt, times |

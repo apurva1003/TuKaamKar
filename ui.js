@@ -31,7 +31,7 @@ export function toast(m, ms = 4000) { const t = $("#toast"); t.textContent = m; 
 /* ---- Form bits ---- */
 export const radio = (n, v, label, on, cls = "") => `<label><input type="radio" name="${n}" value="${v}" ${on ? "checked" : ""}><span class="${cls}">${label}</span></label>`;
 export const seg = (n, opts, val, label = n) => `<div class="seg" role="radiogroup" aria-label="${esc(label)}">${opts.map(([v, l, c]) => radio(n, v, l, v === val, c)).join("")}</div>`;
-export const whoSeg = (val, n = "assignee") => seg(n, [["a", esc(PEOPLE.a.name), "a"], ["b", esc(PEOPLE.b.name), "b"], ["anyone", "Anyone", "anyone"]], val, "Who");
+export const whoSeg = (val, n = "assignee") => seg(n, [["a", esc(PEOPLE.a.name), "a"], ["b", esc(PEOPLE.b.name), "b"], ["both", "Both", "both"], ["anyone", "Anyone", "anyone"]], val, "Who");
 export const options = (list, val) => list.map(([v, l]) => `<option value="${esc(v)}" ${String(v) === String(val ?? "") ? "selected" : ""}>${esc(l)}</option>`).join("");
 export const field = (id, label, html) => `<label class="f" for="${id}">${label}</label>${html}`;
 export const pill = k => `<span class="who ${k}">${esc(nameOf(k))}</span>`;

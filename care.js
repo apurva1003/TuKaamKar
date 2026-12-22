@@ -3,12 +3,12 @@
 import { S, byId, nameOf, patch, add, remove } from "./store.js";
 import { $, esc, icon, views, actions, forms, openSheet, closeSheet, sheetHead, options, field, subnav, empty, pill, render } from "./ui.js";
 import { repeatText, dayName, fmtDate, fmtDue, dkey, fromKey, at, addDays } from "./logic.js";
-import { CARE, taskForm, contactLine, openTasks, repeats, toggle } from "./tasks.js";
+import { CARE, taskForm, contactLine, openTasks, repeats, toggle, check, myPart } from "./tasks.js";
 import { LIBRARY } from "./library.js";
 const ui = { page: "plan" };
 const lastDone = f => S.tasks.filter(t => t.done && f(t)).sort((a, b) => b.doneAt - a.doneAt)[0];
 const late = t => t.dueAt && t.dueAt < new Date() && !t.paused;
-const line = (t, last) => `<div class="item"><button class="chk" data-act="toggle" data-id="${t.id}" aria-label="Mark done: ${esc(t.title)}">${icon("check")}</button><button class="open" data-act="task" data-id="${t.id}"><span class="t">${esc(t.title)}</span><span class="m"><span class="${late(t) ? "due" : ""}">${t.paused ? "Paused" : t.dueAt ? `${late(t) ? "Overdue: " : "Next: "}${dayName(t.dueAt)}` : "No date"}</span>${pill(t.assignee)}${repeats(t) ? `<span>${esc(repeatText(t))}</span>` : ""}${last ? `<span>Last done ${fmtDate(last.doneAt)}</span>` : ""}</span></button></div>`;
+const line = (t, last) => `<div class="item">${check(t)}<button class="open" data-act="task" data-id="${t.id}"><span class="t">${esc(t.title)}</span><span class="m"><span class="${late(t) ? "due" : ""}">${t.paused ? "Paused" : t.dueAt ? `${late(t) ? "Overdue: " : "Next: "}${dayName(t.dueAt)}` : "No date"}</span>${pill(t.assignee)}${repeats(t) ? `<span>${esc(repeatText(t))}</span>` : ""}${last ? `<span>Last done ${fmtDate(last.doneAt)}</span>` : ""}</span></button></div>`;
 
 /* ---------- House ---------- */
 const plan = () => { const l = openTasks().filter(t => t.area === "home"), have = new Set(l.map(t => t.title.toLowerCase())), ideas = LIBRARY.map((x, i) => [x, i]).filter(([x]) => x.area === "home" && !have.has(x.title.toLowerCase()));
@@ -47,7 +47,7 @@ views.pets = () => S.pets.length ? [...S.pets].sort((a, b) => a.name.localeCompa
   return `<section class="pet"><header><h2>${esc(p.name)}</h2><button class="link" data-act="pet" data-id="${p.id}">Edit</button></header>${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : ""}
     <div class="listbox">${Object.entries(CARE).map(([k, l]) => { const open = openTasks().filter(careOf(p, k)), last = lastDone(careOf(p, k));
       return `<div class="care"><button class="open" data-act="history" data-id="${p.id}" data-v="${k}"><span class="t">${l}</span><span class="m"><span class="${open[0] && late(open[0]) ? "due" : ""}">${open[0]?.dueAt ? `${late(open[0]) ? "Overdue: " : "Next: "}${dayName(open[0].dueAt)}` : "Not scheduled"}</span>${open[0] ? pill(open[0].assignee) : ""}${last ? `<span>Last ${fmtDate(last.doneAt)}</span>` : ""}</span></button>
-        ${open[0] ? `<button class="btn" data-act="caredone" data-id="${open[0].id}">Done</button>` : `<button class="btn" data-act="care" data-id="${p.id}" data-v="${k}">Schedule</button>`}</div>`; }).join("")}</div>${vet ? contactLine(vet) : ""}</section>`; }).join("") + `<div class="row"><button class="btn" data-act="pet" data-id="">Add another pet</button></div>`
+        ${open[0] && myPart(open[0]) ? `<button class="btn" data-act="task" data-id="${open[0].id}">Waiting</button>` : open[0] ? `<button class="btn" data-act="caredone" data-id="${open[0].id}">Done</button>` : `<button class="btn" data-act="care" data-id="${p.id}" data-v="${k}">Schedule</button>`}</div>`; }).join("")}</div>${vet ? contactLine(vet) : ""}</section>`; }).join("") + `<div class="row"><button class="btn" data-act="pet" data-id="">Add another pet</button></div>`
   : S.ready.pets ? empty("Who's the boss at home?", "Add your pet to track vet visits, vaccinations, deworming, tick medicine and grooming.", `<button class="btn prim" data-act="pet" data-id="">Add a pet</button>`) : `<p class="center">Fetching pets…</p>`;
 actions.care = el => { const p = byId("pets", el.dataset.id), k = el.dataset.v; if (p) taskForm({ area: "pet", kind: k, petId: p.id, title: `${CARE[k]} for ${p.name}`, assignee: S.me, contactId: k === "groom" ? null : p.vetId || null, dueAt: at(addDays(new Date(), 1), k === "vet" ? 11 : 20), ...DEFAULTS[k] }); };
 actions.history = el => { const { id, v } = el.dataset; openSheet(() => { const p = byId("pets", id); if (!p) return null; const open = openTasks().filter(careOf(p, v)), past = S.tasks.filter(t => t.done && careOf(p, v)(t)).sort((a, b) => b.doneAt - a.doneAt);

@@ -29,7 +29,7 @@ function parse(d) {
 }
 // Tasks saved by the first version of the app lack the newer fields; fill them in here.
 const TASK = { area: "chore", kind: null, petId: null, contactId: null, recEvery: 1, recUnit: "day", recDays: [], recDom: null, paused: false,
-  checklist: {}, handoff: null, homeAssignee: null, doneBy: null, thanks: {}, act: "", series: null, seq: 0, nextId: null };
+  checklist: {}, handoff: null, homeAssignee: null, doneBy: null, thanks: {}, parts: {}, act: "", series: null, seq: 0, nextId: null };
 
 let unsubs = [], parts = {}, hooks = {};
 export function connect({ onChange, onTasks }) {
