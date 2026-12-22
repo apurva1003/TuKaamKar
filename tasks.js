@@ -1,0 +1,246 @@
+/* The shared board: lanes for each person, hand-offs, checklists, repeats, chore library, thank-yous. */
+import { S, PEOPLE, other, nameOf, byId, newId, add, put, patch, remove, batch, serverTimestamp, deleteField, tasksReady } from "./store.js";
+import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, seg, whoSeg, options, field, pill, empty, subnav, toast, reduced, render } from "./ui.js";
+import { nextDue, firstOn, repeatText, fmtDue, dayName, dkey, addDays, startOfDay, at, toInput, evening, addUnits, ago, DAY } from "./logic.js";
+import { LIBRARY } from "./library.js";
+
+export const CARE = { vet: "Vet visit", vaccine: "Vaccination", deworm: "Deworming", tick: "Tick medicine", groom: "Grooming" };
+const PRI = { low: "Low", med: "Medium", high: "High" }, THANKS = ["❤️", "🙏", "👏", "☕"];
+const ui = { when: "now", who: "all", libWho: "anyone", libQ: "" };
+const store = { get: k => { try { return JSON.parse(localStorage[k] || "[]"); } catch { return []; } }, add: (k, v) => { try { localStorage[k] = JSON.stringify([...store.get(k), v].slice(-200)); } catch {} } };
+export const seen = store;
+
+export const repeats = t => t.recurrence && t.recurrence !== "none";
+export const steps = t => Object.entries(t.checklist || {}).map(([id, c]) => ({ id, ...c })).sort((a, b) => a.o - b.o);
+const rank = { high: 0, med: 1, low: 2 };
+const byDue = (a, b) => (a.dueAt?.getTime() ?? 9e15) - (b.dueAt?.getTime() ?? 9e15) || rank[a.priority] - rank[b.priority] || a.title.localeCompare(b.title);
+export const openTasks = () => S.tasks.filter(t => !t.done).sort(byDue);
+const askedOfMe = () => S.tasks.filter(t => !t.done && t.handoff?.status === "asked" && t.handoff.to === S.me);
+export const badge = () => askedOfMe().length + S.tasks.filter(t => !t.done && !t.paused && t.assignee === S.me && t.dueAt && t.dueAt < new Date()).length;
+
+/* ---------- Cards ---------- */
+export function card(t, { showWho = false } = {}) {
+  const late = !t.done && !t.paused && t.dueAt && t.dueAt < new Date(), st = steps(t), partner = other();
+  const asked = t.handoff?.status === "asked";
+  let act = "";
+  if (t.done) act = t.doneBy === partner ? thanksRow(t) : t.thanks?.[partner] ? `<span class="got">${t.thanks[partner]} from ${esc(nameOf(partner))}</span>` : "";
+  else if (asked) act = `<span class="wait">${t.handoff.from === S.me ? `Waiting for ${esc(nameOf(t.handoff.to))}` : `${esc(nameOf(t.handoff.from))} asked you`}</span>`;
+  else if (t.assignee === S.me) act = `<button class="give" data-act="ask" data-id="${t.id}">${icon("swap")}Ask ${esc(nameOf(partner))}</button>`;
+  else act = `<button class="give" data-act="take" data-id="${t.id}">${icon("swap")}I'll take it</button>`;
+  return `<article class="card ${late ? "late" : ""} ${t.done ? "fin" : ""}" data-id="${t.id}">
+    <button class="chk ${t.done ? "on" : ""}" data-act="toggle" data-id="${t.id}" aria-pressed="${t.done}" aria-label="${t.done ? "Mark not done" : "Mark done"}: ${esc(t.title)}">${icon("check")}</button>
+    <button class="open" data-act="task" data-id="${t.id}"><span class="t">${esc(t.title)}</span>
+      <span class="m">${showWho && !t.done ? pill(t.assignee) : ""}${t.done ? `<span>${t.doneBy ? esc(nameOf(t.doneBy)) + ", " : ""}${t.doneAt ? fmtDue(t.doneAt) : ""}</span>` : t.paused ? "<span>Paused</span>" : t.dueAt ? `<span class="due">${late ? "Overdue: " : ""}${fmtDue(t.dueAt)}</span>` : "<span>No date</span>"}
+      ${t.area !== "chore" ? `<span>${icon(t.area === "pet" ? "pets" : "house")}<span class="vh">${t.area === "pet" ? "Pet care" : "Maintenance"}</span></span>` : ""}
+      ${!t.done && t.priority === "high" ? `<span class="hi">High priority</span>` : ""}${st.length ? `<span>${icon("tasks")}${st.filter(s => s.d).length} of ${st.length}</span>` : ""}
+      ${repeats(t) && !t.done ? `<span>${icon("repeat")}<span class="vh">Repeats</span></span>` : ""}${t.notificationWorthy && !t.done ? `<span>${icon("bell")}<span class="vh">Alerts on</span></span>` : ""}${t.pending ? "<span>Syncing</span>" : ""}</span></button>
+    ${act ? `<div class="act">${act}</div>` : ""}</article>`;
+}
+export const thanksRow = t => `<span class="thanks" role="group" aria-label="Thank ${esc(nameOf(t.doneBy))}">${THANKS.map(e => `<button data-act="thank" data-id="${t.id}" data-v="${e}" aria-pressed="${t.thanks?.[S.me] === e}" aria-label="Thank with ${e}">${e}</button>`).join("")}</span>`;
+
+/* ---------- Board ---------- */
+function forYou() {
+  const p = other(), rows = [], gone = seen.get("tk_dismiss");
+  askedOfMe().forEach(t => rows.push(`<div class="ask"><p><b>${esc(nameOf(p))} asks:</b> can you take “${esc(t.title)}”?${t.dueAt ? ` <span>${fmtDue(t.dueAt)}</span>` : ""}</p>${t.handoff.note ? `<p class="note">“${esc(t.handoff.note)}”</p>` : ""}
+    <div class="row"><button class="btn" data-act="decline" data-id="${t.id}">Can't this time</button><button class="btn prim" data-act="accept" data-id="${t.id}">I'll take it</button></div></div>`));
+  S.tasks.filter(t => !t.done && t.handoff?.status === "declined" && t.handoff.from === S.me).forEach(t => rows.push(`<div class="ask slim"><p>${esc(nameOf(p))} can't take “${esc(t.title)}”. It's still with you.</p><button class="btn" data-act="unask" data-id="${t.id}">OK</button></div>`));
+  S.tasks.filter(t => t.done && t.doneBy === S.me && t.thanks?.[p] && Date.now() - t.doneAt < 3 * DAY && !gone.includes(t.id + t.thanks[p])).forEach(t => rows.push(`<div class="ask slim"><p>${t.thanks[p]} ${esc(nameOf(p))} thanked you for “${esc(t.title)}”</p><button class="btn" data-act="seen" data-id="${t.id + t.thanks[p]}">OK</button></div>`));
+  return rows.join("");
+}
+const SLOT = { breakfast: "breakfast", lunch: "lunch", dinner: "dinner" };
+function cooking(k) {
+  return S.meals.filter(m => m.date === dkey(new Date()) && m.source === "home" && m.dish && (m.cook === k || (m.cook === "both" && k !== "anyone")))
+    .sort((a, b) => Object.keys(SLOT).indexOf(a.slot) - Object.keys(SLOT).indexOf(b.slot))
+    .map(m => `<button class="cook" data-act="cell" data-v="${m.id}">${icon("meals")}<span>${m.cook === "both" ? "Cooking together" : "Cooking"} ${SLOT[m.slot]}: <b>${esc(m.dish)}</b></span></button>`).join("");
+}
+function lane(k, list) {
+  const mine = list.filter(t => t.assignee === k), title = k === S.me ? "Your turn" : k === "anyone" ? "Up for grabs" : `${esc(nameOf(k))}'s turn`;
+  const none = k === S.me ? "All done! Time for chai." : k === "anyone" ? "Nothing waiting for a volunteer." : `Nothing on ${esc(nameOf(k))}'s plate today.`;
+  const food = cooking(k);
+  return `<section class="lane ${k}" aria-label="${title}"><header><h2>${title}</h2>${mine.length ? `<span class="n">${mine.length}</span>` : ""}<button class="icon" data-act="new" data-v="${k}" aria-label="Add a task for ${esc(nameOf(k))}">${icon("plus")}</button></header>
+    ${mine.map(t => card(t)).join("")}${food}${mine.length || food ? "" : `<p class="none">${none}</p>`}</section>`;
+}
+function upcoming() {
+  const eod = addDays(startOfDay(new Date()), 1), groups = new Map();
+  const list = openTasks().filter(t => (ui.who === "all" || t.assignee === ui.who) && (t.paused || !t.dueAt || t.dueAt >= eod));
+  list.forEach(t => { const k = t.paused ? "Paused" : t.dueAt ? dayName(t.dueAt) : "No date"; groups.set(k, [...(groups.get(k) || []), t]); });
+  const order = [...groups].sort((a, b) => (a[0] === "Paused") - (b[0] === "Paused"));
+  return order.map(([k, l]) => `<section class="grp"><h3>${k}</h3>${l.map(t => card(t, { showWho: true })).join("")}</section>`).join("") || empty("Nothing coming up", "Enjoy the calm, or plan something from the library.", `<button class="btn prim" data-act="library">Open chore library</button>`);
+}
+function finished() {
+  const groups = new Map(), from = addDays(new Date(), -45);
+  S.tasks.filter(t => t.done && t.doneAt >= from && (ui.who === "all" || t.doneBy === ui.who || (!t.doneBy && t.assignee === ui.who))).sort((a, b) => b.doneAt - a.doneAt).slice(0, 150)
+    .forEach(t => { const k = dayName(t.doneAt); groups.set(k, [...(groups.get(k) || []), t]); });
+  return [...groups].map(([k, l]) => `<section class="grp"><h3>${k}</h3>${l.map(t => card(t)).join("")}</section>`).join("") || empty("Nothing finished yet", "Tick one off and it shows up here for 45 days.");
+}
+const whoFilter = () => `<div class="chips" role="group" aria-label="Filter by person">${[["all", "Everyone"], ["a", PEOPLE.a.name], ["b", PEOPLE.b.name], ["anyone", "Anyone"]].map(([k, l]) => `<button class="chip ${k}" data-act="who" data-v="${k}" aria-pressed="${ui.who === k}">${esc(l)}</button>`).join("")}</div>`;
+views.tasks = () => {
+  const nav = forYou() + `<div class="bar">${subnav("when", [["now", "Today"], ["next", "Upcoming"], ["done", "Done"]], ui.when)}<button class="btn lib" data-act="library">${icon("book")}Library</button></div>`;
+  if (!tasksReady()) return nav + `<p class="center">Fetching your chores…</p>`;
+  if (ui.when === "next") return nav + whoFilter() + upcoming();
+  if (ui.when === "done") return nav + whoFilter() + finished();
+  const now = new Date(), eod = addDays(startOfDay(now), 1), list = openTasks().filter(t => !t.paused && t.dueAt && t.dueAt < eod);
+  const done = S.tasks.filter(t => t.done && t.doneAt >= startOfDay(now)).sort((a, b) => b.doneAt - a.doneAt);
+  return views.recapCard() + nav + `<div class="lanes">${[S.me, other(), "anyone"].map(k => lane(k, list)).join("")}</div>` +
+    (done.length ? `<section class="grp"><h3>Finished today</h3>${done.map(t => card(t)).join("")}</section>` : "");
+};
+
+/* ---------- Task sheet ---------- */
+function detail(id) {
+  const t = S.tasks.find(x => x.id === id); if (!t) return null;
+  const st = steps(t), asked = t.handoff?.status === "asked", c = t.contactId && byId("contacts", t.contactId), pet = t.petId && byId("pets", t.petId);
+  const b = (act, label, cls = "") => `<button class="btn ${cls}" data-act="${act}" data-id="${id}">${label}</button>`;
+  return sheetHead(esc(t.title)) + `<p class="m">${pill(t.done && t.doneBy ? t.doneBy : t.assignee)}<span>${t.done ? `Done ${t.doneAt ? fmtDue(t.doneAt) : ""}` : t.paused ? "Paused" : t.dueAt ? fmtDue(t.dueAt) : "No date"}</span>${repeats(t) ? `<span>${icon("repeat")}${esc(repeatText(t))}</span>` : ""}${t.priority !== "med" ? `<span>${PRI[t.priority]} priority</span>` : ""}${pet ? `<span>${icon("pets")}${esc(pet.name)}</span>` : ""}</p>
+    ${t.homeAssignee && !t.done ? `<p class="hint">Just this once. Next time it goes back to ${esc(nameOf(t.homeAssignee))}.</p>` : ""}${t.notes ? `<p class="notes">${esc(t.notes)}</p>` : ""}
+    ${st.length ? `<ul class="steps">${st.map(s => `<li><button data-act="tick" data-id="${id}" data-v="${s.id}" aria-pressed="${!!s.d}"><i>${icon("check")}</i><span>${esc(s.t)}</span></button></li>`).join("")}</ul>` : ""}
+    ${c ? contactLine(c) : ""}
+    ${t.done ? (t.doneBy === other() ? `<div class="f">Say thanks</div>${thanksRow(t)}` : "") : asked ? (t.handoff.from === S.me ? `<div class="ask slim"><p>Waiting for ${esc(nameOf(t.handoff.to))} to answer.</p>${b("unask", "Cancel")}</div>` : `<div class="row">${b("decline", "Can't this time")}${b("accept", "I'll take it", "prim")}</div>`)
+      : `<div class="row">${t.assignee === S.me ? b("ask", `${icon("swap")}Ask ${esc(nameOf(other()))} to take it`) : b("take", `${icon("swap")}I'll take it`)}</div>`}
+    <div class="row">${b("finish", t.done ? "Mark not done" : "Mark done", "prim")}${b("edit", "Edit")}</div>
+    <div class="links">${repeats(t) && !t.done ? b("skip", "Skip this time") + b("pause", t.paused ? "Resume" : "Pause") : ""}${b("tolib", "Save to library")}${b("deltask", "Delete")}</div>
+    <p class="hint">Last edited by ${esc(t.updatedByName || "?")}, ${ago(t.updatedAt)}</p>`;
+}
+export const contactLine = c => { const tel = (c.phone || "").replace(/[^\d+]/g, ""), wa = tel.replace(/^\+/, "").replace(/^0/, ""); return `<div class="contact"><div><b>${esc(c.name)}</b><span>${esc(c.role)}${c.phone ? ` ${esc(c.phone)}` : ""}</span></div>${tel ? `<a class="icon" href="tel:${tel}" aria-label="Call ${esc(c.name)}">${icon("phone")}</a><a class="icon" href="https://wa.me/${wa.length === 10 ? "91" + wa : wa}" target="_blank" rel="noopener" aria-label="WhatsApp ${esc(c.name)}">${icon("chat")}</a>` : ""}</div>`; };
+
+/* ---------- Task form (also used for maintenance, pet care and library entries) ---------- */
+const kindOf = r => r === "weekdays" || r === "after" || r === "none" ? r : "every";
+const stepRow = (id = "", text = "") => `<div class="steprow"><input type="text" name="step" data-id="${id}" maxlength="120" value="${esc(text)}" aria-label="Step" placeholder="Add a step"><button type="button" class="icon" data-act="rmstep" aria-label="Remove step">${icon("x")}</button></div>`;
+export function taskForm(preset = {}, id = "", lib = "") {
+  const t = { title: "", notes: "", assignee: S.me, dueAt: evening(new Date()), recurrence: "none", recEvery: 1, recUnit: "day", recDays: [], priority: "med", notificationWorthy: false, area: "chore", kind: null, petId: null, contactId: null, checklist: {}, ...preset };
+  const unit = t.recurrence === "after" ? t.recUnit : { weekly: "week", monthly: "month" }[t.recurrence] || "day", k = kindOf(t.recurrence);
+  const units = v => options([["day", "days"], ["week", "weeks"], ["month", "months"]], v), pet = t.area === "pet", head = lib ? (id ? "Edit library chore" : "New library chore") : id ? "Edit task" : pet ? "Schedule pet care" : t.area === "home" ? "Schedule maintenance" : "New task";
+  openSheet(`<form id="task" data-id="${id}" data-lib="${lib}" data-area="${t.area}" data-kind="${t.kind || ""}">${sheetHead(head)}
+    ${pet && !lib ? field("tf-pet", "Pet", `<select id="tf-pet" name="petId">${options(S.pets.map(p => [p.id, p.name]), t.petId)}</select>`) : ""}
+    ${field("tf-title", pet ? "What" : "What needs doing?", `<input id="tf-title" name="title" type="text" maxlength="200" required value="${esc(t.title)}">`)}
+    <div class="f">Who</div>${whoSeg(t.assignee)}
+    ${lib ? "" : `${field("tf-due", "Due", `<input id="tf-due" name="due" type="datetime-local" value="${t.dueAt ? toInput(t.dueAt) : ""}">`)}
+    <div class="chips tight">${[["0", "Today"], ["1", "Tomorrow"], ["sat", "Saturday"], ["", "No date"]].map(([v, l]) => `<button type="button" class="chip" data-act="due" data-v="${v}">${l}</button>`).join("")}</div>`}
+    ${field("tf-rep", "Repeats", `<select id="tf-rep" name="rep" data-change="rep">${options([["none", "Doesn't repeat"], ["every", "On a schedule"], ["weekdays", "On certain weekdays"], ["after", "Some time after it's done"]], k)}</select>`)}
+    <div class="rep" data-for="every" ${k === "every" ? "" : "hidden"}><span>Every</span><input type="number" name="every" min="1" max="365" value="${t.recEvery}" aria-label="How many"><select name="unit" aria-label="Unit">${units(unit)}</select></div>
+    <div class="rep days" data-for="weekdays" ${k === "weekdays" ? "" : "hidden"}>${[[1, "M"], [2, "T"], [3, "W"], [4, "T"], [5, "F"], [6, "S"], [0, "S"]].map(([d, l]) => `<label><input type="checkbox" name="day" value="${d}" ${t.recDays.includes(d) ? "checked" : ""} aria-label="${["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][d]}"><span>${l}</span></label>`).join("")}</div>
+    <div class="rep" data-for="after" ${k === "after" ? "" : "hidden"}><input type="number" name="after" min="1" max="730" value="${t.recEvery}" aria-label="How many"><select name="afterUnit" aria-label="Unit">${units(unit)}</select><span>after it's last done</span></div>
+    ${!id && !lib && t.area !== "chore" ? `<div class="rep" data-for="after" ${k === "after" ? "" : "hidden"}><label for="tf-last">Last done</label><input id="tf-last" name="last" type="date" max="${dkey(new Date())}" data-change="last"></div>` : ""}
+    <div class="f">Checklist</div><div id="steps">${steps(t).map(s => stepRow(s.id, s.t)).join("")}${stepRow()}</div>
+    ${field("tf-notes", "Notes", `<textarea id="tf-notes" name="notes" maxlength="2000" rows="2">${esc(t.notes)}</textarea>`)}
+    <div class="f">Priority</div>${seg("priority", [["low", "Low"], ["med", "Medium"], ["high", "High"]], t.priority, "Priority")}
+    ${t.area !== "chore" && !lib && S.contacts.length ? field("tf-contact", "Contact", `<select id="tf-contact" name="contactId">${options([["", "None"], ...S.contacts.map(c => [c.id, `${c.name} (${c.role})`])], t.contactId)}</select>`) : ""}
+    <label class="sw"><input type="checkbox" name="notify" ${t.notificationWorthy ? "checked" : ""}> Alert us about this task</label>
+    <p class="err" role="alert"></p><div class="row"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn prim">${lib ? "Save to library" : id ? "Save changes" : "Add task"}</button></div></form>`);
+  if (!id && !t.title) $("#tf-title").focus();
+}
+function readForm(f) {
+  const d = new FormData(f), rep = d.get("rep"), unit = rep === "after" ? d.get("afterUnit") : d.get("unit"), due = d.get("due") ? new Date(d.get("due")) : null;
+  const n = Math.max(1, Math.min(730, parseInt(d.get(rep === "after" ? "after" : "every"), 10) || 1));
+  const recDays = rep === "weekdays" ? d.getAll("day").map(Number) : [];
+  const out = { title: d.get("title").trim(), notes: d.get("notes").trim(), assignee: d.get("assignee"), priority: d.get("priority"), notificationWorthy: d.get("notify") === "on",
+    recurrence: rep === "every" ? { day: "daily", week: "weekly", month: "monthly" }[unit] : rep, recEvery: rep === "every" || rep === "after" ? n : 1, recUnit: rep === "after" ? unit : "day", recDays };
+  const dueAt = due && rep === "weekdays" ? firstOn(recDays, due) : due;
+  const rows = [...f.querySelectorAll("[name=step]")].map(e => ({ id: e.dataset.id, t: e.value.trim() })).filter(s => s.t).slice(0, 30);
+  return { out, dueAt, rows, last: d.get("last"), petId: d.get("petId"), contactId: d.get("contactId") };
+}
+const sid = () => "s" + Math.random().toString(36).slice(2, 9);
+const toChecklist = texts => Object.fromEntries(texts.map((t, o) => [sid(), { t, d: false, o }]));
+export function newTask(data) { // every new task goes through here so all fields exist
+  return { title: "", notes: "", assignee: "anyone", dueAt: null, recurrence: "none", recEvery: 1, recUnit: "day", recDays: [], recDom: null, priority: "med", notificationWorthy: false, area: "chore", kind: null, petId: null, contactId: null,
+    checklist: {}, handoff: null, homeAssignee: null, paused: false, done: false, doneAt: null, doneBy: null, thanks: {}, spawned: false, series: null, seq: 0, nextId: null, act: "added", ...data };
+}
+const same = (a, b) => (a instanceof Date ? +a : JSON.stringify(a ?? null)) === (b instanceof Date ? +b : JSON.stringify(b ?? null));
+forms.task = f => {
+  const { out, dueAt, rows, last, petId, contactId } = readForm(f), { id, lib, area, kind } = f.dataset, err = m => { $(".err", f).textContent = m; };
+  if (!out.title) return err("Give it a name first.");
+  if (out.recurrence === "weekdays" && !out.recDays.length) return err("Pick at least one weekday.");
+  if (!lib && out.recurrence !== "none" && !dueAt) return err("Repeating tasks need a due date.");
+  if (lib) {
+    const data = { ...out, area, kind: kind || null, steps: rows.map(r => r.t) };
+    id ? patch("library", id, data) : add("library", data); toast("Saved to library"); return libraryAt(true);
+  }
+  const extra = { dueAt, recDom: out.recurrence === "monthly" ? dueAt.getDate() : null, ...(petId ? { petId } : {}), ...(contactId != null ? { contactId: contactId || null } : {}) };
+  if (id) { // send only what changed, so a step the other person ticks meanwhile is never overwritten
+    const old = S.tasks.find(t => t.id === id); closeSheet(); if (!old) return toast("That task was deleted.");
+    const next = { ...out, ...extra }, diff = {};
+    Object.keys(next).forEach(k => { if (!same(next[k], old[k])) diff[k] = next[k]; });
+    if (diff.assignee) Object.assign(diff, { handoff: null, homeAssignee: null });
+    rows.forEach((r, o) => { const was = old.checklist[r.id]; if (!was) diff[`checklist.${sid()}`] = { t: r.t, d: false, o }; else { if (was.t !== r.t) diff[`checklist.${r.id}.t`] = r.t; if (was.o !== o) diff[`checklist.${r.id}.o`] = o; } });
+    Object.keys(old.checklist).forEach(k => { if (!rows.some(r => r.id === k)) diff[`checklist.${k}`] = deleteField(); });
+    if (Object.keys(diff).length) patch("tasks", id, { ...diff, act: "edited" }); return;
+  }
+  const base = { ...out, ...extra, area, kind: kind || null, checklist: toChecklist(rows.map(r => r.t)) }, ops = [["put", "tasks", newId("tasks"), newTask(base)]];
+  if (last && out.recurrence === "after") ops.push(["put", "tasks", newId("tasks"), newTask({ ...base, recurrence: "none", notificationWorthy: false, checklist: {}, done: true, doneAt: at(new Date(last + "T00:00"), 12), dueAt: null, act: "logged" })]);
+  batch(ops); closeSheet(); if (out.assignee !== S.me) toast(out.assignee === "anyone" ? "Added for whoever's free" : `Added for ${nameOf(out.assignee)}`);
+};
+changes.rep = e => e.form.querySelectorAll("[data-for]").forEach(x => { x.hidden = x.dataset.for !== e.value; });
+changes.last = e => { if (!e.value) return; const f = e.form, d = addUnits(new Date(e.value + "T21:00"), +f.after.value || 1, f.afterUnit.value); f.due.value = toInput(d < new Date() ? evening(new Date()) : d); };
+actions.rmstep = el => { const box = $("#steps"); el.closest(".steprow").remove(); if (!box.children.length) box.insertAdjacentHTML("beforeend", stepRow()); };
+document.addEventListener("input", e => { if (e.target.name === "step" && e.target.value && !e.target.closest(".steprow").nextElementSibling && $("#steps").children.length < 30) $("#steps").insertAdjacentHTML("beforeend", stepRow()); });
+document.addEventListener("keydown", e => { if (e.key === "Enter" && e.target.name === "step") { e.preventDefault(); e.target.closest(".steprow").nextElementSibling?.querySelector("input").focus(); } });
+actions.due = el => { const v = el.dataset.v, now = new Date(), d = v === "" ? null : v === "sat" ? addDays(now, (6 - now.getDay() + 7) % 7) : addDays(now, +v); $("#tf-due").value = d ? toInput(evening(d)) : ""; };
+
+/* ---------- Doing things to a task ---------- */
+const get = el => S.tasks.find(t => t.id === el.dataset.id);
+export function toggle(t, extra = {}) {
+  const done = !t.done, ops = [];
+  const p = { done, doneAt: done ? serverTimestamp() : null, doneBy: done ? S.me : null, act: done ? "finished" : "reopened", handoff: null, thanks: {}, ...extra };
+  if (done && repeats(t) && !t.spawned) {
+    // The next one has a predictable id, so two phones finishing the same chore can't create it twice.
+    const root = t.series || t.id, seq = (t.seq || 0) + 1, nid = `${root}_${seq}`;
+    Object.assign(p, { spawned: true, nextId: nid });
+    ops.push(["put", "tasks", nid, newTask({ title: t.title, notes: t.notes, assignee: t.homeAssignee || t.assignee, dueAt: nextDue(t), recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: t.recDays, recDom: t.recDom,
+      priority: t.priority, notificationWorthy: t.notificationWorthy, area: t.area, kind: t.kind, petId: t.petId, contactId: t.contactId, checklist: Object.fromEntries(Object.entries(t.checklist).map(([k, s]) => [k, { ...s, d: false }])), series: root, seq, act: "repeated" })]);
+  }
+  if (!done && t.nextId) { const n = S.tasks.find(x => x.id === t.nextId); if (n && !n.done) { ops.push(["del", "tasks", n.id]); Object.assign(p, { spawned: false, nextId: null }); } }
+  batch([["patch", "tasks", t.id, p], ...ops], "update that task");
+}
+actions.toggle = async el => {
+  const t = get(el), c = el.closest(".card"); if (!t || c?.classList.contains("leaving")) return;
+  el.classList.toggle("on", !t.done); el.classList.add("pop");
+  if (!reduced && c) { c.classList.add("leaving"); await new Promise(r => setTimeout(r, 240)); }
+  toggle(t);
+};
+actions.finish = el => { const t = get(el); if (t) { closeSheet(); toggle(t); } };
+actions.task = el => { const id = el.dataset.id; openSheet(() => detail(id)); };
+actions.new = el => taskForm(el.dataset.v ? { assignee: el.dataset.v } : {});
+actions.edit = el => { const t = get(el); if (t) taskForm(t, t.id); };
+actions.tick = el => { const t = get(el), s = t?.checklist[el.dataset.v]; if (s) patch("tasks", t.id, { [`checklist.${el.dataset.v}.d`]: !s.d, act: "ticked" }); };
+actions.skip = el => { const t = get(el); if (!t) return; const d = nextDue(t, new Date(), true); patch("tasks", t.id, { dueAt: d, act: "skipped" }); closeSheet(); toast(`Skipped. Next: ${fmtDue(d)}`); };
+actions.pause = el => { const t = get(el); if (!t) return; const p = { paused: !t.paused, act: t.paused ? "resumed" : "paused" }; if (t.paused && t.dueAt && t.dueAt < new Date()) p.dueAt = nextDue(t, new Date(), true); patch("tasks", t.id, p); closeSheet(); toast(t.paused ? "Back on" : "Paused. Find it under Upcoming."); };
+actions.deltask = el => { const t = get(el); if (t && confirm(`Delete “${t.title}” for both of you?`)) { closeSheet(); remove("tasks", t.id); } };
+actions.when = el => { ui.when = el.dataset.v; render(); window.scrollTo(0, 0); };
+actions.who = el => { ui.who = el.dataset.v; render(); };
+actions.thank = el => { const t = get(el), v = el.dataset.v; if (t) patch("tasks", t.id, { [`thanks.${S.me}`]: t.thanks?.[S.me] === v ? deleteField() : v, act: "thanked" }); };
+actions.seen = el => { seen.add("tk_dismiss", el.dataset.id); render(); };
+
+/* Hand-offs. For a repeating chore a hand-off covers this one time; homeAssignee remembers whose it usually is. */
+actions.ask = el => { const t = get(el); if (!t) return; const p = nameOf(other());
+  openSheet(`<form id="ask" data-id="${t.id}">${sheetHead(`Ask ${esc(p)} to take it`)}<p class="notes">${esc(t.title)}${t.dueAt ? `, ${fmtDue(t.dueAt)}` : ""}</p>${field("ask-note", "Add a note (optional)", `<input id="ask-note" name="note" type="text" maxlength="200" placeholder="Stuck in a late meeting">`)}
+    <label class="sw"><input type="checkbox" name="notify" ${t.notificationWorthy ? "checked" : ""}> Alert us about this task</label>${repeats(t) ? `<p class="hint">Covers this time only. The next one comes back to you.</p>` : ""}<div class="row"><button type="button" class="btn" data-act="close">Cancel</button><button class="btn prim">Ask ${esc(p)}</button></div></form>`); };
+forms.ask = f => { const d = new FormData(f); patch("tasks", f.dataset.id, { handoff: { from: S.me, to: other(), note: d.get("note").trim(), status: "asked" }, notificationWorthy: d.get("notify") === "on", act: "asked" }); closeSheet(); toast(`Asked ${nameOf(other())}`); };
+const takeIt = t => { const usual = t.homeAssignee || t.assignee; patch("tasks", t.id, { assignee: S.me, homeAssignee: repeats(t) && usual !== S.me ? usual : null, handoff: null, act: "took" }); toast("It's yours. Thank you!"); };
+actions.take = actions.accept = el => { const t = get(el); if (t) takeIt(t); };
+actions.decline = el => { const t = get(el); if (t?.handoff) patch("tasks", t.id, { "handoff.status": "declined", act: "declined" }); };
+actions.unask = el => { const t = get(el); if (t) patch("tasks", t.id, { handoff: null, act: "ticked" }); };
+
+/* ---------- Chore library ---------- */
+const libAll = () => [...S.library.map(l => ({ ...l, own: true })), ...LIBRARY.map((l, i) => ({ id: "std" + i, notes: "", priority: "med", recurrence: "none", recEvery: 1, recUnit: "day", recDays: [], notificationWorthy: false, area: "chore", kind: null, steps: [], ...l }))];
+function libList() {
+  const q = ui.libQ.toLowerCase(), hit = libAll().filter(l => l.area !== "pet" && (!q || l.title.toLowerCase().includes(q)));
+  const row = l => `<div class="libr"><button class="open" data-act="libuse" data-id="${l.id}"><span class="t">${esc(l.title)}</span><span class="m">${[repeatText(l), l.steps.length ? `${l.steps.length} steps` : ""].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join("") || "<span>One time</span>"}</span></button>
+    ${l.own ? `<button class="icon" data-act="libedit" data-id="${l.id}" aria-label="Edit ${esc(l.title)}">${icon("gear")}</button><button class="icon" data-act="libdel" data-id="${l.id}" aria-label="Remove ${esc(l.title)} from library">${icon("x")}</button>` : ""}<button class="icon add" data-act="libadd" data-id="${l.id}" aria-label="Add ${esc(l.title)} for today">${icon("plus")}</button></div>`;
+  const groups = [["Your chores", hit.filter(l => l.own)], ...[...new Set(LIBRARY.map(l => l.group))].map(g => [g, hit.filter(l => !l.own && l.group === g)])].filter(g => g[1].length);
+  return groups.map(([g, l]) => `<h3>${g}</h3>${l.map(row).join("")}`).join("") || `<p class="none">No chore called “${esc(ui.libQ)}” yet.</p>`;
+}
+const libSheet = () => sheetHead("Chore library") + `<p class="hint">Tap + to add a chore for today, or its name to set the details first.</p><div class="f">Add for</div><div class="chips tight" role="group" aria-label="Add for">${["a", "b", "anyone"].map(k => `<button class="chip ${k}" data-act="libwho" data-v="${k}" aria-pressed="${ui.libWho === k}">${esc(nameOf(k))}</button>`).join("")}</div>
+  <input id="libq" type="search" placeholder="Search chores" aria-label="Search chores" value="${esc(ui.libQ)}"><div id="liblist">${libList()}</div><div class="row"><button class="btn" data-act="libnew">Create a library chore</button></div>`;
+const libraryAt = keep => { if (!keep) ui.libQ = ""; openSheet(libSheet); };
+actions.library = () => libraryAt();
+actions.libwho = el => { ui.libWho = el.dataset.v; render(); };
+document.addEventListener("input", e => { if (e.target.id === "libq") { ui.libQ = e.target.value; $("#liblist").innerHTML = libList(); } });
+const lib = el => libAll().find(l => l.id === el.dataset.id);
+const fromLib = l => ({ title: l.title, notes: l.notes, priority: l.priority, notificationWorthy: l.notificationWorthy, recurrence: l.recurrence, recEvery: l.recEvery, recUnit: l.recUnit, recDays: l.recDays, area: l.area, kind: l.kind || null, assignee: ui.libWho, checklist: toChecklist(l.steps) });
+actions.libadd = el => { const l = lib(el); if (!l) return; let d = evening(new Date()); if (l.recurrence === "weekdays") d = firstOn(l.recDays, d);
+  add("tasks", newTask({ ...fromLib(l), dueAt: d, recDom: l.recurrence === "monthly" ? d.getDate() : null })); toast(`Added “${l.title}” for ${ui.libWho === "anyone" ? "whoever's free" : nameOf(ui.libWho)}, ${fmtDue(d)}`); };
+actions.libuse = el => { const l = lib(el); if (l) taskForm(fromLib(l)); };
+actions.libnew = () => taskForm({ assignee: "anyone" }, "", "1");
+actions.libedit = el => { const l = lib(el); if (l) taskForm({ ...l, checklist: toChecklist(l.steps) }, l.id, "1"); };
+actions.libdel = el => { const l = lib(el); if (l && confirm(`Remove “${l.title}” from the library?`)) remove("library", l.id); };
+actions.tolib = el => { const t = get(el); if (!t) return; const old = S.library.find(l => l.title.toLowerCase() === t.title.toLowerCase());
+  put("library", old?.id || newId("library"), { title: t.title, notes: t.notes, assignee: t.assignee, priority: t.priority, notificationWorthy: t.notificationWorthy, recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: t.recDays, area: t.area === "pet" ? "chore" : t.area, kind: null, steps: steps(t).map(s => s.t) }); toast("Saved to library"); };

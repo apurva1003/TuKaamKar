@@ -1,36 +1,25 @@
-/* TuKaamKar service worker: offline app shell + notification display.
-   It does NOT generate alerts by itself (no server on the free plan) - the page asks it to show them.
-   The `push` handler below is ready for FCM server push if you add it later. */
-const V = "tukaamkar-v1";
-const SHELL = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
-const CACHEABLE = ["www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"];
+/* TuKaamKar service worker: offline copy of the app + showing notifications.
+   App files come from the network first (so an update shows on the next open) and from the saved copy when offline or slow.
+   It does NOT create alerts by itself. The `push` handler is ready for FCM if you add a server later. */
+const V = "tukaamkar-v2";
+const SHELL = ["./", "index.html", "styles.css", "config.js", "app.js", "store.js", "ui.js", "logic.js", "tasks.js", "library.js", "meals.js", "shopping.js", "care.js", "manifest.json", "icon-192.png", "icon-512.png", "apple-touch-icon.png"];
+const LIBS = ["www.gstatic.com", "fonts.googleapis.com", "fonts.gstatic.com"]; // versioned files, safe to keep
 
-self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL))); self.skipWaiting(); });
-self.addEventListener("activate", e => {
-  e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
-});
+self.addEventListener("install", e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" }))))); self.skipWaiting(); });
+self.addEventListener("activate", e => { e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith("tukaamkar-") && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim())); });
 
-// Stale-while-revalidate for the app shell, Firebase SDK and fonts. Firestore/Auth API calls are never touched.
 self.addEventListener("fetch", e => {
-  const r = e.request, u = new URL(r.url);
-  if (r.method !== "GET" || !(u.origin === location.origin || CACHEABLE.includes(u.hostname))) return;
+  const r = e.request, u = new URL(r.url), own = u.origin === location.origin;
+  if (r.method !== "GET" || !(own || LIBS.includes(u.hostname))) return; // Firestore and Auth calls pass straight through
   e.respondWith(caches.open(V).then(async c => {
-    const hit = await c.match(r);
-    const net = fetch(r).then(res => { if (res.ok || res.type === "opaque") c.put(r, res.clone()); return res; }).catch(() => null);
-    return hit || (await net) || (r.mode === "navigate" ? c.match("index.html") : Response.error());
+    const save = res => { if (res.ok || res.type === "opaque") c.put(r, res.clone()); return res; };
+    const hit = await c.match(r, { ignoreSearch: own });
+    if (!own) return hit || fetch(r).then(save);
+    const net = fetch(r.mode === "navigate" ? r.url : r, { cache: "no-cache" }).then(save);
+    if (!hit) return net;
+    net.catch(() => {});
+    return Promise.race([net.catch(() => hit), new Promise(ok => setTimeout(() => ok(hit), 3000))]);
   }));
 });
-
-self.addEventListener("notificationclick", e => {
-  e.notification.close();
-  e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => {
-    const open = cs.find(c => "focus" in c);
-    return open ? open.focus() : self.clients.openWindow("./");
-  }));
-});
-
-// Placeholder for FCM server push (future). Payload shape: { title, body, tag }
-self.addEventListener("push", e => {
-  let d = {}; try { d = e.data ? e.data.json() : {}; } catch {}
-  e.waitUntil(self.registration.showNotification(d.title || "TuKaamKar", { body: d.body || "", tag: d.tag, icon: "icon-192.png", badge: "icon-192.png" }));
-});
+self.addEventListener("notificationclick", e => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: "window", includeUncontrolled: true }).then(cs => cs.length ? cs[0].focus() : self.clients.openWindow("./"))); });
+self.addEventListener("push", e => { let d = {}; try { d = e.data ? e.data.json() : {}; } catch {} e.waitUntil(self.registration.showNotification(d.title || "TuKaamKar", { body: d.body || "", tag: d.tag, icon: "icon-192.png", badge: "icon-192.png" })); });

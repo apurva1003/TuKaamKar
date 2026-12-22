@@ -1,7 +1,7 @@
 {
   "name": "TuKaamKar",
   "short_name": "TuKaamKar",
-  "description": "Chores, shared. Chai, earned.",
+  "description": "Chores, meals, shopping, house and pets, shared by two.",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

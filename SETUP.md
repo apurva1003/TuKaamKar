@@ -1,77 +1,52 @@
-# TuKaamKar: setup (about 20 minutes)
+# TuKaamKar: setup and updates
 
-Files: `index.html`, `sw.js`, `manifest.json`, `firebase.json`, `firestore.rules`, and 3 PNG icons. Keep them all in one folder.
+## Updating from the first version (about 5 minutes)
+Your existing tasks stay. Do the steps in this order.
+1. **Rules first.** Firebase Console > Firestore Database > Rules. Replace everything with the contents of `firestore.rules`, then **Publish**. The old app keeps working with these rules.
+2. **Then the files.** On GitHub open the repo > **Add file > Upload files**, drag in every file from this folder, and commit to `main`. GitHub replaces files with the same name.
+3. Wait 1 to 2 minutes, then open the app on each phone, close it fully, and open it again. The first open can still show the old version.
 
-## 1. Create the Firebase project and get the config
-1. Go to https://console.firebase.google.com and click **Add project**. Name it (e.g. `tukaamkar`). Turn Google Analytics off. Stay on the free **Spark** plan.
-2. On the project home, click the **</>** (Web) icon, give the app a nickname, and skip "Firebase Hosting" for now.
-3. Copy the `firebaseConfig` values. Paste them into the marked block at the top of the script in `index.html`.
-4. In the same block, set both `PEOPLE` names and emails.
+If you see "Firebase is blocking some lists", step 1 wasn't published.
 
-## 2. Turn on login and lock it to two people
-1. **Build > Authentication > Get started > Email/Password > Enable > Save**.
-2. **Users tab > Add user**: create your account and your wife's account (email + password each).
-3. Stop anyone else getting in, in three layers:
-   - The app has no sign-up screen.
-   - `firestore.rules` only allows the two emails listed in `allowed()`. Edit those emails (lowercase). This is the layer that really protects your data: a stranger could technically create an Auth account, but could never read or write a task.
-   - In Authentication > Settings > User actions, untick "Enable create (sign-up)" if your console shows that option.
+## What each file does
+| File | Purpose |
+|---|---|
+| `config.js` | Firebase config, your names and emails. The only file with your own details |
+| `index.html`, `styles.css`, `app.js` | Page, design, sign-in, navigation, recap, settings, alerts |
+| `store.js`, `ui.js`, `logic.js` | Firebase sync, shared interface code, dates and repeats |
+| `tasks.js`, `meals.js`, `shopping.js`, `care.js` | The tabs (`care.js` holds House and Pets) |
+| `library.js` | The ready-made chores. Edit this to change the built-in list |
+| `sw.js`, `manifest.json`, icons | Install to home screen, offline use |
+| `firestore.rules` | Who can read and write, and what valid data looks like |
+| `firebase.json` | Only needed if you use Firebase Hosting |
 
-## 3. Create Firestore and paste the rules
-1. **Build > Firestore Database > Create database > Production mode**. Pick a region near you (e.g. `asia-south1`, Mumbai).
-2. Open the **Rules** tab, paste the contents of `firestore.rules` (with your emails), click **Publish**. Step 4 can also deploy them from the CLI.
+## Fresh setup
+1. Create a project at https://console.firebase.google.com (free Spark plan), add a Web app, and put its config in `config.js`.
+2. Authentication > Get started > Email/Password > Enable. Under Users, add both accounts. Put the same emails in `config.js` and in `allowed()` in `firestore.rules`.
+3. Firestore Database > Create database > Production mode. Publish `firestore.rules`.
+4. Host the files on GitHub Pages (Settings > Pages > main, root). Add `YOUR_USERNAME.github.io` under Authentication > Settings > Authorized domains.
+5. Android: Chrome > menu > Install app. iPhone (iOS 16.4+): Safari > Share > Add to Home Screen, and open it from that icon. Then Settings (top right) > Enable notifications.
 
-## 4. Deploy with Firebase Hosting (free)
-1. Install Node.js (https://nodejs.org), then in a terminal: `npm install -g firebase-tools`
-2. `firebase login`
-3. In the TuKaamKar folder run `firebase init`. Choose **Hosting** and **Firestore**, pick your existing project, and when asked about the public directory or rules file, keep the existing `firebase.json` and `firestore.rules` (answer **No** to overwrite).
-4. `firebase deploy`
-5. Open the URL it prints (`https://YOUR_PROJECT.web.app`).
+## Alerts
+There is no server, so alerts come from the app while it is open or recently used. A closed app alerts when you next open it. Only tasks with "Alert us about this task" switched on alert you. Hand-off requests always show inside the app, whatever the alert setting.
 
-## 5. Install on both phones and turn on notifications
-**Android (Chrome):** open the URL, tap menu **⋮ > Install app**, open it from the home screen, then **⚙️ > Enable notifications > Allow**.
+## Data in Firestore
+Every document also has `createdBy`, `createdByName`, `createdAt`, `updatedBy`, `updatedByName`, `updatedAt`.
 
-**iPhone (Safari only, iOS 16.4 or later):**
-1. Open the URL in **Safari**.
-2. Tap **Share > Add to Home Screen > Add**.
-3. Open TuKaamKar **from the Home Screen icon** (not from Safari).
-4. Tap **⚙️ > Enable notifications > Allow**. iOS only offers this inside the installed app.
+| Collection | Fields |
+|---|---|
+| `tasks` | title, notes, assignee (`a`/`b`/`anyone`), dueAt, priority, notificationWorthy, done, doneAt, doneBy, recurrence (`none`/`daily`/`weekly`/`monthly`/`weekdays`/`after`), recEvery, recUnit, recDays, recDom, paused, checklist (map of steps), handoff (from, to, note, status), homeAssignee, thanks, area (`chore`/`home`/`pet`), kind, petId, contactId, spawned, series, seq, nextId, act |
+| `meals` | id is `date_slot`: date, slot, source (`home`/`order`/`out`), dish, cook, place, note |
+| `dishes` | name, veg, mins, ingredients (list), notes |
+| `shopping` | name, qty, section, store, got, gotAt, times |
+| `library` | title, notes, assignee, priority, repeat fields, area, steps (list) |
+| `contacts` | name, role, phone, notes |
+| `repairs` | title, date, contactId, fixedBy, cost, notes |
+| `pets` | name, notes, vetId |
+| `users/{uid}` | notifyEnabled, leadMinutes |
 
-Then add a task with "Notify me about this task" switched on and check the other phone.
+Maintenance and pet care are ordinary tasks with an `area`, which is why they can be handed off, ticked and thanked too.
+The app loads open tasks, 45 days of finished ones, and the full house and pet history.
 
-## What notifications can and can't do
-There is no server, so alerts are made by the app itself: a listener catches the other person's changes, and a 30-second timer checks due times. They work while the app is open or recently running (phones eventually freeze background apps). A fully closed app gets nothing until it is opened; then missed changes and overdue flags alert straight away.
-
-Alert rules: only tasks with "Notify me" on ever alert. You get (a) the other person's creates/edits of flagged tasks, (b) flagged tasks assigned to you or "Anyone" due within your lead time, (c) those same tasks once overdue.
-
-Real background push needs FCM plus a server, which is not available on Spark. `sw.js` already has a `push` handler for that day.
-
-## Firestore data structure
-Collection `tasks`, one document per task (auto ID):
-
-| Field | Type | Notes |
-|---|---|---|
-| title | string | 1-200 chars |
-| notes | string | up to 2000 |
-| assignee | string | `a`, `b` or `anyone` (a/b = `PEOPLE` in index.html) |
-| dueAt | timestamp or null | |
-| recurrence | string | `none`, `daily`, `weekly`, `monthly` |
-| priority | string | `low`, `med`, `high` |
-| notificationWorthy | bool | default false |
-| done | bool | |
-| doneAt | timestamp or null | |
-| spawned | bool | true once the next occurrence exists (stops duplicates if you un-tick and re-tick) |
-| createdBy / createdByName | string | uid / display name |
-| createdAt | timestamp | server time |
-| updatedBy / updatedByName | string | "last edited by" |
-| updatedAt | timestamp | server time |
-
-Collection `users`, document ID = uid: `notifyEnabled` (bool), `leadMinutes` (15, 60 or 180).
-
-## Free-tier (Spark) limits that matter here
-Check https://firebase.google.com/pricing for current numbers; these are the commonly quoted ones.
-- Firestore: 1 GiB stored, 50,000 reads/day, 20,000 writes/day, 20,000 deletes/day. Two people with dozens of tasks stay far below this. Every document a listener receives counts as a read.
-- Hosting: 10 GB storage and about 10 GB/month transfer (360 MB/day). This app is well under 1 MB.
-- Authentication (email/password): free for this use.
-- Cloud Functions: not available on Spark (not used).
-- FCM messages are free, but sending them needs a server.
-- If a quota is hit, Spark pauses that service until it resets; it never charges you.
+## Free plan limits
+Firestore's free daily allowance is commonly quoted as 50,000 reads and 20,000 writes. Two people stay far below that. Current numbers: https://firebase.google.com/pricing

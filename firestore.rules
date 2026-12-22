@@ -2,49 +2,110 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // Only YOUR two accounts. Change these emails (must match PEOPLE in index.html, in lowercase).
+    // Only your two accounts (lowercase, must match PEOPLE in config.js).
     function allowed() {
       return request.auth != null
         && request.auth.token.email.lower() in ['person-a@example.com', 'person-b@example.com'];
     }
+    function text(v, max) { return v is string && v.size() <= max; }
+    function name(v, max) { return v is string && v.size() > 0 && v.size() <= max; }
+    function idOrNull(v) { return v == null || (v is string && v.size() <= 200); }
+    function timeOrNull(v) { return v == null || v is timestamp; }
 
-    function validTask() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['title','notes','assignee','dueAt','recurrence','priority','notificationWorthy',
-                               'done','doneAt','spawned','createdBy','createdByName','createdAt','updatedBy','updatedByName','updatedAt'])
-        && d.keys().hasAll(['title','notes','assignee','dueAt','recurrence','priority','notificationWorthy',
-                            'done','doneAt','spawned','createdBy','createdByName','createdAt','updatedBy','updatedByName','updatedAt'])
-        && d.title is string && d.title.size() > 0 && d.title.size() <= 200
-        && d.notes is string && d.notes.size() <= 2000
-        && d.assignee in ['a', 'b', 'anyone']
-        && d.recurrence in ['none', 'daily', 'weekly', 'monthly']
-        && d.priority in ['low', 'med', 'high']
+    // Who wrote it and when: on every document.
+    function stamped(d) {
+      return d.updatedBy == request.auth.uid && d.updatedByName is string && d.updatedAt == request.time
+        && d.createdBy is string && d.createdByName is string && d.createdAt is timestamp;
+    }
+    function only(d, fields) {
+      return d.keys().hasOnly(fields.concat(['createdBy', 'createdByName', 'createdAt', 'updatedBy', 'updatedByName', 'updatedAt']));
+    }
+    function repeat(d) {
+      return d.recurrence in ['none', 'daily', 'weekly', 'monthly', 'weekdays', 'after']
+        && d.get('recEvery', 1) is int && d.get('recEvery', 1) >= 1 && d.get('recEvery', 1) <= 730
+        && d.get('recUnit', 'day') in ['day', 'week', 'month']
+        && d.get('recDays', []) is list && d.get('recDays', []).size() <= 7;
+    }
+
+    // Fields read with get(name, default) are newer, so tasks from the first version stay editable.
+    function taskCore(d) {
+      return name(d.title, 200) && text(d.notes, 2000)
+        && d.assignee in ['a', 'b', 'anyone'] && d.priority in ['low', 'med', 'high']
         && d.notificationWorthy is bool && d.done is bool && d.spawned is bool
-        && (d.dueAt == null || d.dueAt is timestamp)
-        && (d.doneAt == null || d.doneAt is timestamp)
-        && d.createdBy is string && d.createdByName is string && d.createdAt is timestamp
-        && d.updatedBy == request.auth.uid && d.updatedByName is string
-        && d.updatedAt == request.time;
+        && timeOrNull(d.dueAt) && timeOrNull(d.doneAt);
+    }
+    function taskExtra(d) {
+      return d.get('area', 'chore') in ['chore', 'home', 'pet']
+        && d.get('kind', null) in [null, 'vet', 'vaccine', 'deworm', 'tick', 'groom']
+        && idOrNull(d.get('petId', null)) && idOrNull(d.get('contactId', null))
+        && idOrNull(d.get('series', null)) && idOrNull(d.get('nextId', null))
+        && d.get('seq', 0) is int && d.get('paused', false) is bool
+        && (d.get('recDom', null) == null || d.recDom is int)
+        && d.get('homeAssignee', null) in [null, 'a', 'b', 'anyone']
+        && d.get('doneBy', null) in [null, 'a', 'b']
+        && d.get('checklist', {}) is map && d.get('checklist', {}).size() <= 40
+        && d.get('thanks', {}) is map && d.get('thanks', {}).keys().hasOnly(['a', 'b'])
+        && (d.get('handoff', null) == null || d.handoff.keys().hasOnly(['from', 'to', 'note', 'status']))
+        && text(d.get('act', ''), 20);
+    }
+    function taskFields(d) {
+      return only(d, ['title', 'notes', 'assignee', 'dueAt', 'recurrence', 'recEvery', 'recUnit', 'recDays', 'recDom', 'priority', 'notificationWorthy',
+        'area', 'kind', 'petId', 'contactId', 'checklist', 'handoff', 'homeAssignee', 'paused', 'done', 'doneAt', 'doneBy', 'thanks',
+        'spawned', 'series', 'seq', 'nextId', 'act']);
+    }
+    function validTask(d) { return taskFields(d) && stamped(d) && taskCore(d) && repeat(d) && taskExtra(d); }
+
+    match /tasks/{id} {
+      allow read, delete: if allowed();
+      allow create: if allowed() && validTask(request.resource.data) && request.resource.data.createdBy == request.auth.uid;
+      allow update: if allowed() && validTask(request.resource.data)
+        && request.resource.data.createdBy == resource.data.createdBy && request.resource.data.createdAt == resource.data.createdAt;
     }
 
-    function validSettings() {
-      let d = request.resource.data;
-      return d.keys().hasOnly(['notifyEnabled', 'leadMinutes'])
-        && d.notifyEnabled is bool && d.leadMinutes in [15, 60, 180];
+    function validMeal(d) {
+      return only(d, ['date', 'slot', 'source', 'dish', 'cook', 'place', 'note']) && stamped(d)
+        && name(d.date, 10) && d.slot in ['breakfast', 'lunch', 'dinner'] && d.source in ['home', 'order', 'out']
+        && text(d.dish, 100) && d.cook in [null, 'a', 'b', 'both', 'other'] && text(d.place, 100) && text(d.note, 300);
+    }
+    function validDish(d) {
+      return only(d, ['name', 'veg', 'mins', 'ingredients', 'notes']) && stamped(d)
+        && name(d.name, 100) && d.veg in ['veg', 'egg', 'nonveg'] && (d.mins == null || d.mins is int)
+        && d.ingredients is list && d.ingredients.size() <= 40 && text(d.notes, 2000);
+    }
+    function validItem(d) {
+      return only(d, ['name', 'qty', 'section', 'store', 'got', 'gotAt', 'times']) && stamped(d)
+        && name(d.name, 100) && text(d.qty, 40) && name(d.section, 40) && text(d.store, 40)
+        && d.got is bool && timeOrNull(d.gotAt) && d.times is int;
+    }
+    function validLibrary(d) {
+      return only(d, ['title', 'notes', 'assignee', 'priority', 'notificationWorthy', 'recurrence', 'recEvery', 'recUnit', 'recDays', 'area', 'kind', 'steps']) && stamped(d)
+        && name(d.title, 200) && text(d.notes, 2000) && d.assignee in ['a', 'b', 'anyone'] && d.priority in ['low', 'med', 'high']
+        && d.notificationWorthy is bool && repeat(d) && d.area in ['chore', 'home'] && d.steps is list && d.steps.size() <= 30;
+    }
+    function validContact(d) {
+      return only(d, ['name', 'role', 'phone', 'notes']) && stamped(d) && name(d.name, 80) && name(d.role, 60) && text(d.phone, 20) && text(d.notes, 500);
+    }
+    function validRepair(d) {
+      return only(d, ['title', 'date', 'contactId', 'fixedBy', 'cost', 'notes']) && stamped(d)
+        && name(d.title, 200) && name(d.date, 10) && idOrNull(d.contactId) && text(d.fixedBy, 80) && (d.cost == null || d.cost is number) && text(d.notes, 2000);
+    }
+    function validPet(d) {
+      return only(d, ['name', 'notes', 'vetId']) && stamped(d) && name(d.name, 60) && text(d.notes, 1000) && idOrNull(d.vetId);
     }
 
-    match /tasks/{taskId} {
-      allow read: if allowed();
-      allow create: if allowed() && validTask() && request.resource.data.createdBy == request.auth.uid;
-      allow update: if allowed() && validTask()
-        && request.resource.data.createdBy == resource.data.createdBy
-        && request.resource.data.createdAt == resource.data.createdAt;
-      allow delete: if allowed();
-    }
+    match /meals/{id}    { allow read, delete: if allowed(); allow create, update: if allowed() && validMeal(request.resource.data); }
+    match /dishes/{id}   { allow read, delete: if allowed(); allow create, update: if allowed() && validDish(request.resource.data); }
+    match /shopping/{id} { allow read, delete: if allowed(); allow create, update: if allowed() && validItem(request.resource.data); }
+    match /library/{id}  { allow read, delete: if allowed(); allow create, update: if allowed() && validLibrary(request.resource.data); }
+    match /contacts/{id} { allow read, delete: if allowed(); allow create, update: if allowed() && validContact(request.resource.data); }
+    match /repairs/{id}  { allow read, delete: if allowed(); allow create, update: if allowed() && validRepair(request.resource.data); }
+    match /pets/{id}     { allow read, delete: if allowed(); allow create, update: if allowed() && validPet(request.resource.data); }
 
+    // Each person's own alert settings.
     match /users/{uid} {
+      function validSettings(d) { return d.keys().hasOnly(['notifyEnabled', 'leadMinutes']) && d.notifyEnabled is bool && d.leadMinutes in [15, 60, 180]; }
       allow read: if allowed() && request.auth.uid == uid;
-      allow create, update: if allowed() && request.auth.uid == uid && validSettings();
+      allow create, update: if allowed() && request.auth.uid == uid && validSettings(request.resource.data);
     }
   }
 }
