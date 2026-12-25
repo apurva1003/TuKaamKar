@@ -1,4 +1,4 @@
-/* House (maintenance, contacts, repairs) and Pets. Scheduled care is stored as normal shared tasks,
+/* House tab: upkeep, pets, contacts and repairs. Scheduled care is stored as normal shared tasks,
    so it shows on the board and can be handed off, ticked and thanked like any chore. */
 import { S, byId, nameOf, patch, add, remove } from "./store.js";
 import { $, esc, icon, views, actions, forms, openSheet, closeSheet, sheetHead, options, field, subnav, empty, pill, render } from "./ui.js";
@@ -20,7 +20,7 @@ const plan = () => { const l = openTasks().filter(t => t.area === "home"), have 
 const contacts = () => `<div class="row"><button class="btn prim" data-act="contact" data-id="">Add a contact</button></div>` + (S.contacts.length ? [...S.contacts].sort((a, b) => a.role.localeCompare(b.role)).map(c => `<div class="listbox pad">${contactLine(c)}${c.notes ? `<p class="hint">${esc(c.notes)}</p>` : ""}<button class="link" data-act="contact" data-id="${c.id}">Edit</button></div>`).join("") : empty("No contacts yet", "Keep the plumber, electrician and vet one tap away for both of you."));
 const repairs = () => { const l = [...S.repairs].sort((a, b) => b.date.localeCompare(a.date)), y = String(new Date().getFullYear()), sum = l.filter(r => r.date.startsWith(y)).reduce((n, r) => n + (r.cost || 0), 0);
   return `<div class="row"><button class="btn prim" data-act="repair" data-id="">Log a repair</button></div>` + (l.length ? `${sum ? `<p class="hint">₹${sum.toLocaleString("en-IN")} on repairs in ${y}</p>` : ""}<div class="listbox">${l.map(r => { const c = byId("contacts", r.contactId); return `<button class="line" data-act="repair" data-id="${r.id}"><span class="open"><span class="t">${esc(r.title)}</span><span class="m"><span>${fmtDate(fromKey(r.date))}</span>${c || r.fixedBy ? `<span>${esc(c?.name || r.fixedBy)}</span>` : ""}</span></span>${r.cost ? `<b class="qty">₹${r.cost.toLocaleString("en-IN")}</b>` : ""}</button>`; }).join("")}</div>` : empty("No repairs logged", "Note what broke, who fixed it and what it cost, so you know next time.")); };
-views.house = () => `<div class="bar">${subnav("housepage", [["plan", "Schedule"], ["contacts", "Contacts"], ["repairs", "Repairs"]], ui.page)}</div>${{ plan, contacts, repairs }[ui.page]()}`;
+views.house = () => `<div class="bar">${subnav("housepage", [["plan", "Upkeep"], ["pets", "Pets"], ["contacts", "Contacts"], ["repairs", "Repairs"]], ui.page)}</div>${{ plan, pets, contacts, repairs }[ui.page]()}`;
 actions.housepage = el => { ui.page = el.dataset.v; render(); };
 actions.maint = el => { const x = LIBRARY[el.dataset.v] || {}; taskForm({ area: "home", assignee: "anyone", recurrence: "after", recEvery: 6, recUnit: "month", title: x.title || "", ...(x.recurrence ? { recurrence: x.recurrence, recEvery: x.recEvery, recUnit: x.recUnit } : {}) }); };
 
@@ -42,7 +42,7 @@ actions.delrepair = el => { if (confirm("Delete this repair?")) { closeSheet(); 
 
 /* ---------- Pets ---------- */
 const careOf = (p, k) => t => t.area === "pet" && t.petId === p.id && t.kind === k;
-views.pets = () => S.pets.length ? [...S.pets].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const vet = byId("contacts", p.vetId);
+const pets = () => S.pets.length ? [...S.pets].sort((a, b) => a.name.localeCompare(b.name)).map(p => { const vet = byId("contacts", p.vetId);
   return `<section class="pet"><header><h2>${esc(p.name)}</h2><button class="link" data-act="pet" data-id="${p.id}">Edit</button></header>${p.notes ? `<p class="notes">${esc(p.notes)}</p>` : ""}
     <div class="listbox">${setting("care").map(({ id: k, name: l }) => { const open = openTasks().filter(careOf(p, k)), last = lastDone(careOf(p, k));
       return `<div class="care"><button class="open" data-act="history" data-id="${p.id}" data-v="${k}"><span class="t">${esc(l)}</span><span class="m prev">Last done: ${last ? fmtDate(last.doneAt) : "no date yet"}</span><span class="m"><span class="${open[0] && late(open[0]) ? "due" : ""}">${open[0]?.dueAt ? `${late(open[0]) ? "Overdue: " : "Next: "}${dayName(open[0].dueAt)}` : "Not scheduled"}</span>${open[0] ? pill(open[0].assignee) : ""}</span></button>

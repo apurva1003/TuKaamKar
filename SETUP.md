@@ -14,7 +14,7 @@ If you see "Firebase is blocking some lists", step 1 wasn't published.
 | `config.js` | Firebase config only. Public, so no names or emails |
 | `index.html`, `styles.css`, `app.js` | Page, design, sign-in, navigation, recap, settings, alerts |
 | `store.js`, `ui.js`, `logic.js` | Firebase sync, shared interface code, dates and repeats |
-| `tasks.js`, `meals.js`, `shopping.js`, `care.js` | The tabs (`care.js` holds House and Pets) |
+| `tasks.js`, `calendar.js`, `meals.js`, `shopping.js`, `care.js` | The tabs (`care.js` holds House, with Pets inside it) |
 | `settings.js`, `household.js`, `alerts.js` | Settings tab, the settings you share, notifications |
 | `library.js` | The ready-made chores. Edit this to change the built-in list |
 | `sw.js`, `manifest.json`, icons | Install to home screen, offline use |
@@ -47,6 +47,8 @@ Every document also has `createdBy`, `createdByName`, `createdAt`, `updatedBy`, 
 | `household/main` | stores, sections, care (pet care tasks), archiveDays, dueTime |
 | `people/a`, `people/b` | name, uid |
 | `users/{uid}` | notifyEnabled, leadMinutes, theme, mode |
+
+Two fields do double duty so that no rules change was needed: `times` in `shopping` is the purchase count, plus 1,000,000 when the item is on the frequently ordered list; `recDays` on a snoozed daily, weekly or monthly task holds its original `[year, month, day]`.
 
 Maintenance and pet care are ordinary tasks with an `area`, which is why they can be handed off, ticked and thanked too.
 The app loads open tasks, 45 days of finished ones (for the recap), and the full house and pet history. The archive is a view of older finished tasks, not a separate copy; it loads only when opened, and nothing is deleted.

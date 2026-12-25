@@ -43,6 +43,13 @@ export function nextDue(t, now = new Date(), skip = false) {
   let x = base; do x = addUnits(x, n, unit, t.recDom); while (x <= now);
   return x;
 }
+/* Snooze choices. Overdue or undated tasks count from today; the time of day is kept.
+   Saturday and Sunday are the next ones after both today and the current due day. */
+export function snoozeDates(dueAt, now = new Date()) {
+  const base = !dueAt ? evening(now) : dueAt >= startOfDay(now) ? new Date(dueAt) : new Date(new Date(dueAt).setFullYear(now.getFullYear(), now.getMonth(), now.getDate()));
+  const on = w => { let x = addDays(base, 1); while (x.getDay() !== w) x = addDays(x, 1); return x; };
+  return { day: addDays(base, 1), week: addDays(base, 7), sat: on(6), sun: on(0) };
+}
 // A weekday repeat must start on one of its own days.
 export function firstOn(days, d) { let x = new Date(d); for (let i = 0; i < 7 && days.length && !days.includes(x.getDay()); i++) x = addDays(x, 1); return x; }
 

@@ -10,7 +10,7 @@ export async function show(title, body, tag) { if (!notifyOn()) return; const r 
 const once = k => { if (seen.get("tk_seen").includes(k)) return false; seen.add("tk_seen", k); return true; };
 let firstLoad = true;
 export const resetNotice = () => { firstLoad = true; };
-const SAY = { added: "added a task", edited: "changed a task", finished: "finished a task", part: "did their part. Your turn", reopened: "reopened a task", asked: "asks: can you take this one?", took: "took a task", declined: "can't take this one", thanked: "thanked you" };
+const SAY = { added: "added a task", edited: "changed a task", finished: "finished a task", snoozed: "snoozed a task", part: "did their part. Your turn", reopened: "reopened a task", asked: "asks: can you take this one?", took: "took a task", declined: "can't take this one", thanked: "thanked you" };
 export function notice(before, now) { // the OTHER person did something to a task with alerts on
   settleBoth();
   if (firstLoad) { firstLoad = false; tick(); return; }

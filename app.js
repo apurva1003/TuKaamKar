@@ -1,16 +1,17 @@
 /* TuKaamKar: sign-in, navigation and the Sunday recap. */
-import { S, watchPeople, unwatchPeople, saveName, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, other, nameOf, patch } from "./store.js";
+import { S, watchPeople, unwatchPeople, saveName, auth, onAuthStateChanged, signInWithEmailAndPassword, signOut, connect, disconnect, setFailHandler, other, nameOf } from "./store.js";
 import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, toast, render, schedule } from "./ui.js";
 import { weekStart, addDays, startOfDay, dkey, fmtDue, evening, DAY } from "./logic.js";
-import { badge, thanksRow, openTasks, seen } from "./tasks.js";
+import { badge, thanksRow, openTasks, seen, moveTo } from "./tasks.js";
 import { SLOTS } from "./meals.js";
 import { pendingItems } from "./shopping.js";
 import "./care.js";
+import "./calendar.js";
 import { applyTheme } from "./settings.js";
 import { applyHousehold } from "./household.js";
 import { notice, tick, resetNotice } from "./alerts.js";
 
-const TABS = [["tasks", "Tasks"], ["meals", "Meals"], ["shopping", "Shopping"], ["house", "House"], ["pets", "Pets"], ["settings", "Settings"]];
+const TABS = [["tasks", "Tasks"], ["calendar", "Calendar"], ["meals", "Meals"], ["shopping", "Shopping"], ["house", "House"], ["settings", "Settings"]];
 
 /* ---------- Sign-in ---------- */
 function showLogin(msg = "") {
@@ -90,7 +91,7 @@ function recap() {
     ${latest ? `<h3>${now.getDay() === 0 ? "Next week" : "Rest of this week"}</h3>${ahead.length ? `<ul class="rl plain">${ahead.slice(0, 8).map(t => li(t, `<span class="when">${fmtDue(t.dueAt)}</span>`)).join("")}</ul>${ahead.length > 8 ? `<p class="hint">and ${ahead.length - 8} more</p>` : ""}` : `<p class="none">Nothing scheduled yet.</p>`}
     ${free > 0 ? `<p>${free} meal${free > 1 ? "s" : ""} not planned yet.</p><div class="row"><button class="btn prim" data-act="planmeals">Plan meals</button></div>` : ""}` : ""}`;
 }
-actions.tomorrow = el => patch("tasks", el.dataset.id, { dueAt: evening(addDays(new Date(), 1)), act: "edited" });
+actions.tomorrow = el => { const t = S.tasks.find(x => x.id === el.dataset.id); if (t) moveTo(t, evening(addDays(new Date(), 1))); };
 actions.planmeals = () => { closeSheet(); S.tab = "meals"; history.replaceState(null, "", "#meals"); render(); window.scrollTo(0, 0); };
 
 /* ---------- Events ---------- */

@@ -1,7 +1,7 @@
 /* The shared board: lanes for each person, hand-offs, checklists, repeats, chore library, thank-yous. */
 import { S, PEOPLE, other, nameOf, byId, newId, add, put, patch, remove, batch, serverTimestamp, deleteField, tasksReady, loadArchive, closeArchive } from "./store.js";
 import { $, esc, icon, views, actions, forms, changes, openSheet, closeSheet, sheetHead, seg, whoSeg, options, field, pill, empty, subnav, toast, reduced, render } from "./ui.js";
-import { nextDue, firstOn, repeatText, fmtDue, fmtDate, dayName, dkey, addDays, startOfDay, at, toInput, evening, addUnits, ago, DAY } from "./logic.js";
+import { nextDue, firstOn, repeatText, fmtDue, fmtDate, dayName, dkey, addDays, startOfDay, at, toInput, evening, addUnits, ago, snoozeDates, DAY } from "./logic.js";
 import { LIBRARY } from "./library.js";
 import { archiveCut, setting } from "./household.js";
 
@@ -21,6 +21,16 @@ const involves = (who, k) => who === k || (who === "both" && (k === "a" || k ===
 export const repeats = t => t.recurrence && t.recurrence !== "none";
 // The last time this pet care or maintenance was done, before the task in hand.
 export const previous = t => t.area === "chore" ? null : S.tasks.filter(x => x.done && x.id !== t.id && x.area === t.area && (t.area === "pet" ? x.petId === t.petId && x.kind === t.kind : x.title === t.title) && (!t.done || x.doneAt < t.doneAt)).sort((a, b) => b.doneAt - a.doneAt)[0];
+/* Snoozing a daily, weekly or monthly task moves this turn only. Its real day is kept in recDays as [year, month, day]
+   (recDays is otherwise used only by weekday repeats), so the next turn goes back to the usual rhythm. */
+const paced = t => ["daily", "weekly", "monthly"].includes(t.recurrence);
+export const anchored = t => { if (!paced(t) || t.recDays?.length !== 3 || !t.dueAt) return t; const [y, m, d] = t.recDays, x = new Date(t.dueAt); x.setFullYear(y, m - 1, d); return { ...t, dueAt: x }; };
+const nextTurn = (t, skip) => { const now = new Date(), a = anchored(t); return nextDue(a, a !== t && t.dueAt > now ? t.dueAt : now, skip); };
+const plainDays = t => t.recurrence === "weekdays" ? t.recDays : [];
+export function moveTo(t, d) {
+  const keep = paced(t) && t.dueAt && t.recDays?.length !== 3 ? { recDays: [t.dueAt.getFullYear(), t.dueAt.getMonth() + 1, t.dueAt.getDate()] } : {};
+  patch("tasks", t.id, { dueAt: d, ...keep, act: "snoozed" });
+}
 export const steps = t => Object.entries(t.checklist || {}).map(([id, c]) => ({ id, ...c })).sort((a, b) => a.o - b.o);
 const rank = { high: 0, med: 1, low: 2 };
 const byDue = (a, b) => (a.dueAt?.getTime() ?? 9e15) - (b.dueAt?.getTime() ?? 9e15) || rank[a.priority] - rank[b.priority] || a.title.localeCompare(b.title);
@@ -39,6 +49,7 @@ export function card(t, { showWho = false } = {}) {
   else if (asked) act = `<span class="wait">${t.handoff.from === S.me ? `Waiting for ${esc(nameOf(t.handoff.to))}` : `${esc(nameOf(t.handoff.from))} asked you`}</span>`;
   else if (t.assignee === S.me) act = `<button class="give" data-act="ask" data-id="${t.id}">${icon("swap")}Ask ${esc(nameOf(partner))}</button>`;
   else act = `<button class="give" data-act="take" data-id="${t.id}">${icon("swap")}I'll take it</button>`;
+  if (!t.done && !t.paused) act += `<button class="give snz" data-act="snooze" data-id="${t.id}">${icon("clock")}Snooze</button>`;
   return `<article class="card ${late ? "late" : ""} ${t.done ? "fin" : ""}" data-id="${t.id}">
     ${check(t)}
     <button class="open" data-act="task" data-id="${t.id}"><span class="t">${esc(t.title)}</span>
@@ -118,7 +129,7 @@ function detail(id) {
     ${c ? contactLine(c) : ""}${isBoth(t) && !t.done ? `<p class="both-note">${partsText(t)}.</p>` : ""}
     ${t.done ? (did(t, other()) ? `<div class="f">Say thanks</div>${thanksRow(t)}` : "") : asked ? (t.handoff.from === S.me ? `<div class="ask slim"><p>Waiting for ${esc(nameOf(t.handoff.to))} to answer.</p>${b("unask", "Cancel")}</div>` : `<div class="row">${b("decline", "Can't this time")}${b("accept", "I'll take it", "prim")}</div>`)
       : isBoth(t) ? "" : `<div class="row">${t.assignee === S.me ? b("ask", `${icon("swap")}Ask ${esc(nameOf(other()))} to take it`) : b("take", `${icon("swap")}I'll take it`)}</div>`}
-    <div class="row">${b("finish", t.done ? "Mark not done" : !isBoth(t) ? "Mark done" : myPart(t) ? (theirPart(t) ? "Finish it" : "Undo my part") : "Mark my part done", "prim")}${b("edit", "Edit")}</div>
+    <div class="row">${b("finish", t.done ? "Mark not done" : !isBoth(t) ? "Mark done" : myPart(t) ? (theirPart(t) ? "Finish it" : "Undo my part") : "Mark my part done", "prim")}${t.done ? "" : b("snooze", `${icon("clock")}Snooze`)}${b("edit", "Edit")}</div>
     <div class="links">${repeats(t) && !t.done ? b("skip", "Skip this time") + b("pause", t.paused ? "Resume" : "Pause") : ""}${b("tolib", "Save to library")}${b("deltask", "Delete")}</div>
     <p class="hint">Last edited by ${esc(t.updatedByName || "?")}, ${ago(t.updatedAt)}</p>`;
 }
@@ -181,6 +192,7 @@ forms.task = f => {
   if (id) { // send only what changed, so a step the other person ticks meanwhile is never overwritten
     const old = S.tasks.find(t => t.id === id); closeSheet(); if (!old) return toast("That task was deleted.");
     const next = { ...out, ...extra }, diff = {};
+    if (paced(old) && next.recurrence === old.recurrence && same(next.dueAt, old.dueAt)) { next.recDays = old.recDays; next.recDom = old.recDom; } // a snoozed task keeps its rhythm
     Object.keys(next).forEach(k => { if (!same(next[k], old[k])) diff[k] = next[k]; });
     if (diff.assignee) Object.assign(diff, { handoff: null, homeAssignee: null }, diff.assignee === "both" || isBoth(old) ? { parts: {} } : {});
     rows.forEach((r, o) => { const was = old.checklist[r.id]; if (!was) diff[`checklist.${sid()}`] = { t: r.t, d: false, o }; else { if (was.t !== r.t) diff[`checklist.${r.id}.t`] = r.t; if (was.o !== o) diff[`checklist.${r.id}.o`] = o; } });
@@ -211,7 +223,7 @@ export function toggle(t, extra = {}) {
     // The next one has a predictable id, so two phones finishing the same chore can't create it twice.
     const root = t.series || t.id, seq = (t.seq || 0) + 1, nid = `${root}_${seq}`;
     Object.assign(p, { spawned: true, nextId: nid });
-    ops.push(["put", "tasks", nid, newTask({ title: t.title, notes: t.notes, assignee: t.homeAssignee || t.assignee, dueAt: nextDue(t), recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: t.recDays, recDom: t.recDom,
+    ops.push(["put", "tasks", nid, newTask({ title: t.title, notes: t.notes, assignee: t.homeAssignee || t.assignee, dueAt: nextTurn(t, false), recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: plainDays(t), recDom: t.recDom,
       priority: t.priority, notificationWorthy: t.notificationWorthy, area: t.area, kind: t.kind, petId: t.petId, contactId: t.contactId, checklist: Object.fromEntries(Object.entries(t.checklist).map(([k, s]) => [k, { ...s, d: false }])), series: root, seq, act: "repeated" })]);
   }
   if (!done && t.nextId) { const n = S.tasks.find(x => x.id === t.nextId); if (n && !n.done) { ops.push(["del", "tasks", n.id]); Object.assign(p, { spawned: false, nextId: null }); } }
@@ -228,8 +240,11 @@ actions.task = el => { const id = el.dataset.id; openSheet(() => detail(id)); };
 actions.new = el => taskForm(el.dataset.v ? { assignee: el.dataset.v } : {});
 actions.edit = el => { const t = get(el); if (t) taskForm(t, t.id); };
 actions.tick = el => { const t = get(el), s = t?.checklist[el.dataset.v]; if (s) patch("tasks", t.id, { [`checklist.${el.dataset.v}.d`]: !s.d, act: "ticked" }); };
-actions.skip = el => { const t = get(el); if (!t) return; const d = nextDue(t, new Date(), true); patch("tasks", t.id, { dueAt: d, act: "skipped", ...(isBoth(t) ? { parts: {} } : {}) }); closeSheet(); toast(`Skipped. Next: ${fmtDue(d)}`); };
-actions.pause = el => { const t = get(el); if (!t) return; const p = { paused: !t.paused, act: t.paused ? "resumed" : "paused" }; if (t.paused && t.dueAt && t.dueAt < new Date()) p.dueAt = nextDue(t, new Date(), true); patch("tasks", t.id, p); closeSheet(); toast(t.paused ? "Back on" : "Paused. Find it under Upcoming."); };
+actions.skip = el => { const t = get(el); if (!t) return; const d = nextTurn(t, true); patch("tasks", t.id, { dueAt: d, recDays: plainDays(t), act: "skipped", ...(isBoth(t) ? { parts: {} } : {}) }); closeSheet(); toast(`Skipped. Next: ${fmtDue(d)}`); };
+actions.snooze = el => { const t = get(el); if (!t) return; const d = snoozeDates(t.dueAt);
+  openSheet(`${sheetHead("Snooze")}<p class="notes">${esc(t.title)}</p><div class="snoozes">${[["day", "By a day"], ["week", "By a week"], ["sat", "To next Saturday"], ["sun", "To next Sunday"]].map(([k, l]) => `<button class="btn" data-act="snoozeto" data-id="${t.id}" data-v="${k}"><b>${l}</b><span>${fmtDue(d[k])}</span></button>`).join("")}</div>${paced(t) ? `<p class="hint">Moves this turn only. After that it goes back to its usual days.</p>` : ""}`); };
+actions.snoozeto = el => { const t = get(el); if (!t) return closeSheet(); const d = snoozeDates(t.dueAt)[el.dataset.v]; moveTo(t, d); closeSheet(); toast(`Snoozed to ${fmtDue(d)}`); };
+actions.pause = el => { const t = get(el); if (!t) return; const p = { paused: !t.paused, act: t.paused ? "resumed" : "paused" }; if (t.paused && t.dueAt && t.dueAt < new Date()) Object.assign(p, { dueAt: nextTurn(t, true), recDays: plainDays(t) }); patch("tasks", t.id, p); closeSheet(); toast(t.paused ? "Back on" : "Paused. Find it under Upcoming."); };
 actions.deltask = el => { const t = get(el); if (t && confirm(`Delete “${t.title}” for both of you?`)) { closeSheet(); remove("tasks", t.id); } };
 actions.when = el => { ui.when = el.dataset.v; ui.when === "archive" ? loadArchive(archiveCut()) : closeArchive(); render(); window.scrollTo(0, 0); };
 actions.morearchive = () => { loadArchive(archiveCut(), S.archive.n + 60); render(); };
@@ -277,4 +292,4 @@ actions.libnew = () => taskForm({ assignee: "anyone" }, "", "1");
 actions.libedit = el => { const l = lib(el); if (l) taskForm({ ...l, checklist: toChecklist(l.steps) }, l.id, "1"); };
 actions.libdel = el => { const l = lib(el); if (l && confirm(`Remove “${l.title}” from the library?`)) remove("library", l.id); };
 actions.tolib = el => { const t = get(el); if (!t) return; const old = S.library.find(l => l.title.toLowerCase() === t.title.toLowerCase());
-  put("library", old?.id || newId("library"), { title: t.title, notes: t.notes, assignee: t.assignee, priority: t.priority, notificationWorthy: t.notificationWorthy, recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: t.recDays, area: t.area === "pet" ? "chore" : t.area, kind: null, steps: steps(t).map(s => s.t) }); toast("Saved to library"); };
+  put("library", old?.id || newId("library"), { title: t.title, notes: t.notes, assignee: t.assignee, priority: t.priority, notificationWorthy: t.notificationWorthy, recurrence: t.recurrence, recEvery: t.recEvery, recUnit: t.recUnit, recDays: plainDays(t), area: t.area === "pet" ? "chore" : t.area, kind: null, steps: steps(t).map(s => s.t) }); toast("Saved to library"); };

@@ -5,7 +5,8 @@ import { setting, save } from "./household.js";
 import { canNotify, notifyOn, show } from "./alerts.js";
 
 /* ---- Colours ---- */
-const THEMES = [["pastel", "Pastel"], ["ocean", "Ocean"], ["garden", "Garden"], ["sunset", "Sunset"], ["berry", "Berry"], ["slate", "Slate"]];
+const THEMES = [["pastel", "Pastel"], ["ocean", "Ocean"], ["garden", "Garden"], ["sunset", "Sunset"], ["berry", "Berry"], ["slate", "Slate"]], BRIGHT = [["neon", "Neon"], ["tropical", "Tropical"], ["candy", "Candy"], ["festival", "Festival"], ["citrus", "Citrus"], ["lagoon", "Lagoon"]];
+const swatch = ([k, l]) => `<button class="theme" data-act="theme" data-v="${k}" data-theme="${k}" data-mode="${document.documentElement.dataset.mode}" aria-pressed="${(S.settings.theme || "pastel") === k}"><i><b></b><b></b><b></b></i>${l}</button>`;
 const sysDark = matchMedia("(prefers-color-scheme: dark)");
 export function applyTheme(now = false) {
   if (!now && !S.ready.user) return; // keep the colours saved on this phone until your settings arrive
@@ -38,12 +39,12 @@ changes.archive = e => { const n = Math.round(+e.value); if (!(n >= 1 && n <= 36
 changes.duetime = e => { if (/^\d\d:\d\d$/.test(e.value)) save({ dueTime: e.value }); else e.value = setting("dueTime"); };
 
 views.settings = () => {
-  const perm = canNotify() ? Notification.permission : "unsupported", ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone, { theme = "pastel", mode = "system", leadMinutes } = S.settings;
+  const perm = canNotify() ? Notification.permission : "unsupported", ios = /iPhone|iPad/.test(navigator.userAgent) && !navigator.standalone, { mode = "system", leadMinutes } = S.settings;
   return `<h3>For both of you</h3><div class="cols">${listCard("stores")}${listCard("sections")}
     <section class="set"><h2>Pet care tasks</h2><p class="hint">The list shown for each pet.</p><div class="tags">${setting("care").map(c => `<span class="tag">${esc(c.name)}${c.every ? `, ${often(c)}` : ""}<button class="icon" data-act="uncare" data-id="${c.id}" aria-label="Remove ${esc(c.name)}">${icon("x")}</button></span>`).join("")}</div><button class="btn" data-act="caretype">Add a care task</button></section>
     <section class="set"><h2>Archive</h2><p class="hint">Older finished tasks move out of Done and into the archive. Nothing is deleted.</p><div class="inl"><label for="arch">Archive after</label><input id="arch" type="number" inputmode="numeric" min="1" max="365" value="${setting("archiveDays")}" data-change="archive"><span>days</span></div></section>
     <section class="set"><h2>Usual due time</h2><p class="hint">Used when you add a task without picking a time.</p><input id="duet" type="time" aria-label="Usual due time" value="${setting("dueTime")}" data-change="duetime"></section></div>
-    <h3>Just for you</h3><div class="cols"><section class="set"><h2>Colour theme</h2><p class="hint">Each theme shows ${esc(nameOf("a"))}, ${esc(nameOf("b"))} and Anyone in their own colours.</p><div class="themes">${THEMES.map(([k, l]) => `<button class="theme" data-act="theme" data-v="${k}" data-theme="${k}" data-mode="${document.documentElement.dataset.mode}" aria-pressed="${theme === k}"><i><b></b><b></b><b></b></i>${l}</button>`).join("")}</div>
+    <h3>Just for you</h3><div class="cols"><section class="set"><h2>Colour theme</h2><p class="hint">Each theme shows ${esc(nameOf("a"))}, ${esc(nameOf("b"))} and Anyone in their own colours.</p><div class="f">Soft</div><div class="themes">${THEMES.map(swatch).join("")}</div><div class="f">Bright</div><div class="themes">${BRIGHT.map(swatch).join("")}</div><p class="hint">Bright themes stand out most in dark mode.</p>
       <div class="f">Light or dark</div><div data-change="mode">${seg("mode", [["system", "Match phone"], ["light", "Light"], ["dark", "Dark"]], mode, "Light or dark")}</div></section>
     <section class="set"><h2>Alerts</h2><p class="hint">Only tasks with “Alert us about this task” switched on alert you, and only while the app is open or recently used.</p>${perm === "default" ? `<button class="btn prim" data-act="allow">Enable notifications</button>` : ""}
       ${perm === "denied" ? `<p class="err">Notifications are blocked. Allow them for this site in your browser or phone settings.</p>` : ""}${perm === "unsupported" ? `<p class="err">${ios ? "On iPhone, first add TuKaamKar to your Home Screen (Share, then Add to Home Screen) and open it from there." : "This browser can't show notifications."}</p>` : ""}
